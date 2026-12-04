@@ -157,6 +157,11 @@ func TestMotionIgnoresOtherCharacteristicsAndValues(t *testing.T) {
 	cam.send("EVENT/1.0 200 OK", `not json`)
 	cam.send("EVENT/1.0 200 OK", `{"characteristics":[{"aid":1,"iid":41,"value":0}]}`)
 	require.Equal(t, MotionClear, nextState(t, reports), "only the last notification is about Motion Detected with a valid value")
+	select {
+	case r := <-reports:
+		t.Fatalf("a notification of another characteristic or value was reported: %v", r.state)
+	case <-time.After(100 * time.Millisecond):
+	}
 }
 
 // The initial read is skipped once a notification has been reported: a
