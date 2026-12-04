@@ -71,6 +71,38 @@ func TestMotionHubCancelStopsDelivery(t *testing.T) {
 	}
 }
 
+// The motion option wires the producer to the hub, under the device_id of
+// its URL; without it, the producer does not subscribe.
+func TestStreamOptionsWireMotion(t *testing.T) {
+	const id = "02:00:00:00:00:05"
+	client := &homekit.Client{}
+	setOptions(client, testSource(id), "bitrate=1920K#motion=1")
+	require.True(t, client.Motion)
+	require.NotNil(t, client.OnMotion)
+	require.True(t, client.Backchannel, "default kept")
+	require.NotZero(t, client.Bitrate, "other options still read")
+
+	ch, _, cancel := motions.subscribe(id)
+	defer cancel()
+	client.OnMotion(homekit.MotionDetected, nil)
+	select {
+	case s := <-ch:
+		require.Equal(t, homekit.MotionDetected, s)
+	case <-time.After(time.Second):
+		t.Fatal("the motion state did not reach the hub")
+	}
+
+	plain := &homekit.Client{}
+	setOptions(plain, testSource(id), "bitrate=1920K")
+	require.False(t, plain.Motion)
+	require.Nil(t, plain.OnMotion)
+
+	bare := &homekit.Client{}
+	setOptions(bare, testSource(id), "")
+	require.True(t, bare.Backchannel)
+	require.False(t, bare.Motion)
+}
+
 // newMotionStream registers a stream for the API tests.
 func newMotionStream(t *testing.T, name, source string) {
 	t.Helper()

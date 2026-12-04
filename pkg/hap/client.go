@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/hap/chacha20poly1305"
@@ -41,8 +42,9 @@ type Client struct {
 	Conn   net.Conn
 	reader *bufio.Reader
 
-	res chan *http.Response
-	err error
+	res     chan *http.Response
+	err     error
+	pending atomic.Int32 // responses expected by Do from the events reader
 }
 
 func Dial(rawURL string) (*Client, error) {
@@ -273,7 +275,11 @@ func (c *Client) eventsReader() {
 		res.Body = io.NopCloser(bytes.NewReader(body))
 
 		if res.Proto != ProtoEvent {
-			c.res <- res
+			if c.pending.Add(-1) >= 0 {
+				c.res <- res
+			} else {
+				c.pending.Add(1) // nobody waits for this response: drop it
+			}
 		} else if c.OnEvent != nil {
 			c.OnEvent(res)
 		}

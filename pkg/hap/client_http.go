@@ -20,13 +20,25 @@ const (
 )
 
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	if c.res == nil {
+		if err := req.Write(c.Conn); err != nil {
+			return nil, err
+		}
+		return http.ReadResponse(c.reader, req)
+	}
+
+	// the events reader delivers the response: it is expected before the
+	// request is sent, so the reader never drops it
+	c.pending.Add(1)
 	if err := req.Write(c.Conn); err != nil {
+		c.pending.Add(-1)
 		return nil, err
 	}
-	if c.res != nil {
-		return <-c.res, c.err
+	res, ok := <-c.res
+	if !ok {
+		return nil, c.err // written by the reader before close(c.res)
 	}
-	return http.ReadResponse(c.reader, req)
+	return res, nil
 }
 
 func (c *Client) Request(method, path, contentType string, body io.Reader) (*http.Response, error) {

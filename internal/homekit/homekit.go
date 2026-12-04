@@ -137,30 +137,37 @@ func streamHandler(rawURL string) (core.Producer, error) {
 	rawURL, rawQuery, _ := strings.Cut(rawURL, "#")
 	client, err := homekit.Dial(rawURL, srtp.Server)
 	if client != nil {
-		client.Backchannel = true
-
-		if rawQuery != "" {
-			query := streams.ParseQuery(rawQuery)
-			client.MaxWidth = core.Atoi(query.Get("maxwidth"))
-			client.MaxHeight = core.Atoi(query.Get("maxheight"))
-			client.Bitrate = parseBitrate(query.Get("bitrate"))
-			client.Backchannel = query.Get("backchannel") != "0"
-
-			if query.Get("motion") == "1" {
-				id := deviceID(rawURL)
-				client.Motion = true
-				client.OnMotion = func(state homekit.MotionState, err error) {
-					if err != nil {
-						log.Warn().Err(err).Msg("[homekit] motion")
-					}
-					log.Debug().Msgf("[homekit] motion %s: %s", id, motionValue(state))
-					motions.set(id, state)
-				}
-			}
-		}
+		setOptions(client, rawURL, rawQuery)
 	}
 
 	return client, err
+}
+
+// setOptions applies the #options of a homekit:// source to its producer.
+func setOptions(client *homekit.Client, rawURL, rawQuery string) {
+	client.Backchannel = true
+
+	if rawQuery == "" {
+		return
+	}
+
+	query := streams.ParseQuery(rawQuery)
+	client.MaxWidth = core.Atoi(query.Get("maxwidth"))
+	client.MaxHeight = core.Atoi(query.Get("maxheight"))
+	client.Bitrate = parseBitrate(query.Get("bitrate"))
+	client.Backchannel = query.Get("backchannel") != "0"
+
+	if query.Get("motion") == "1" {
+		id := deviceID(rawURL)
+		client.Motion = true
+		client.OnMotion = func(state homekit.MotionState, err error) {
+			if err != nil {
+				log.Warn().Err(err).Msg("[homekit] motion")
+			}
+			log.Debug().Msgf("[homekit] motion %s: %s", id, motionValue(state))
+			motions.set(id, state)
+		}
+	}
 }
 
 func resolve(host string) *server {
