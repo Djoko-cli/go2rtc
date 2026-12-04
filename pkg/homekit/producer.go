@@ -43,6 +43,15 @@ type Client struct {
 	MaxWidth  int `json:"-"`
 	MaxHeight int `json:"-"`
 	Bitrate   int `json:"-"` // in bits/s
+
+	// motion: subscription to the camera Motion Detected notifications
+	Motion   bool                               `json:"-"` // subscribe when the stream starts
+	OnMotion func(state MotionState, err error) `json:"-"` // every change, then MotionUnknown
+
+	motionAID      uint64
+	motionIID      uint64 // 0: no Motion Detected characteristic
+	motionMu       sync.Mutex
+	motionNotified bool // a notification has been reported: the initial read is stale
 }
 
 func Dial(rawURL string, server *srtp.Server) (*Client, error) {
@@ -79,6 +88,10 @@ func (c *Client) GetMedias() []*core.Media {
 	acc, err := c.hap.GetFirstAccessory()
 	if err != nil {
 		return nil
+	}
+
+	if c.Motion {
+		c.motionAID, c.motionIID, _ = motionCharacteristic(acc)
 	}
 
 	char := acc.GetCharacter(camera.TypeSupportedVideoStreamConfiguration)
@@ -224,6 +237,15 @@ func (c *Client) Start() error {
 		} else {
 			c.audioSession.OnReadRTP = timekeeper(c.audioSession.OnReadRTP)
 		}
+	}
+
+	if c.Motion {
+		// in the background: a camera that does not answer must not hold the stream
+		go func() {
+			if err := c.startMotion(); err != nil {
+				c.reportMotion(MotionUnknown, err)
+			}
+		}()
 	}
 
 	<-deadline.C

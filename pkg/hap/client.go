@@ -239,9 +239,26 @@ func (c *Client) Close() error {
 	return c.Conn.Close()
 }
 
-func (c *Client) eventsReader() {
-	c.res = make(chan *http.Response)
+// ListenEvents reads the connection in the background from now on: responses
+// go to Do, notifications (EVENT/1.0) to onEvent, called from the reader
+// goroutine. The returned channel is closed when the connection stops.
+// Call it once, before any request that expects notifications.
+func (c *Client) ListenEvents(onEvent func(res *http.Response)) <-chan struct{} {
+	if c.reader == nil {
+		c.reader = bufio.NewReader(c.Conn)
+	}
+	c.OnEvent = onEvent
+	c.res = make(chan *http.Response) // before the goroutine: Do checks it
 
+	done := make(chan struct{})
+	go func() {
+		c.eventsReader()
+		close(done)
+	}()
+	return done
+}
+
+func (c *Client) eventsReader() {
 	for {
 		var res *http.Response
 		if res, c.err = ReadResponse(c.reader, nil); c.err != nil {

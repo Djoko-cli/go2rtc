@@ -36,6 +36,7 @@ func Init() {
 
 	api.HandleFunc("api/homekit", apiHomekit)
 	api.HandleFunc("api/homekit/accessories", apiHomekitAccessories)
+	api.HandleFunc("api/homekit/motion", apiHomekitMotion)
 	api.HandleFunc("api/discovery/homekit", apiDiscovery)
 
 	if cfg.Mod == nil {
@@ -144,6 +145,18 @@ func streamHandler(rawURL string) (core.Producer, error) {
 			client.MaxHeight = core.Atoi(query.Get("maxheight"))
 			client.Bitrate = parseBitrate(query.Get("bitrate"))
 			client.Backchannel = query.Get("backchannel") != "0"
+
+			if query.Get("motion") == "1" {
+				id := deviceID(rawURL)
+				client.Motion = true
+				client.OnMotion = func(state homekit.MotionState, err error) {
+					if err != nil {
+						log.Warn().Err(err).Msg("[homekit] motion")
+					}
+					log.Debug().Msgf("[homekit] motion %s: %s", id, motionValue(state))
+					motions.set(id, state)
+				}
+			}
 		}
 	}
 
