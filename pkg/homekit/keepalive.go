@@ -57,15 +57,15 @@ func (c *Client) background() {
 	if c.KeepAlive <= 0 || c.aliveIID == 0 {
 		return
 	}
-	if err := c.keepAlive(c.done()); err != nil && c.OnKeepAliveError != nil {
-		c.OnKeepAliveError(err)
+	if err := c.keepAlive(c.done()); err != nil {
+		c.reportKeepAlive(err)
 	}
 }
 
 // keepAlive reads the keep-alive characteristic every KeepAlive, until stop
 // is closed, the connection is lost, or the camera answers with an error
 // keepAliveMaxFailures times in a row. Each error answer before that is
-// reported to OnKeepAliveError. A failure after stop is the closing
+// reported to OnKeepAlive, as each successful read. A failure after stop is the closing
 // connection, not an error.
 func (c *Client) keepAlive(stop <-chan struct{}) error {
 	ticker := time.NewTicker(c.KeepAlive)
@@ -83,6 +83,7 @@ func (c *Client) keepAlive(stop <-chan struct{}) error {
 		err := c.readKeepAlive(path)
 		if err == nil {
 			failures = 0
+			c.reportKeepAlive(nil)
 			continue
 		}
 		select {
@@ -96,9 +97,13 @@ func (c *Client) keepAlive(stop <-chan struct{}) error {
 		if failures++; failures >= keepAliveMaxFailures {
 			return err
 		}
-		if c.OnKeepAliveError != nil {
-			c.OnKeepAliveError(err)
-		}
+		c.reportKeepAlive(err)
+	}
+}
+
+func (c *Client) reportKeepAlive(err error) {
+	if c.OnKeepAlive != nil {
+		c.OnKeepAlive(err)
 	}
 }
 

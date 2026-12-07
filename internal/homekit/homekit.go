@@ -176,9 +176,14 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 		if n := core.Atoi(s); n < int(homekit.KeepAliveMin/time.Second) || n > int(homekit.KeepAliveMax/time.Second) {
 			log.Warn().Msgf("[homekit] keepalive outside %s..%s: off", homekit.KeepAliveMin, homekit.KeepAliveMax)
 		} else {
+			id := deviceID(rawURL)
 			client.KeepAlive = time.Duration(n) * time.Second
-			client.OnKeepAliveError = func(err error) {
-				log.Warn().Err(err).Msg("[homekit] keepalive")
+			client.OnKeepAlive = func(err error) {
+				if err != nil {
+					log.Warn().Err(err).Msgf("[homekit] keepalive %s", id)
+				} else {
+					log.Debug().Msgf("[homekit] keepalive %s: ok", id)
+				}
 			}
 		}
 	}

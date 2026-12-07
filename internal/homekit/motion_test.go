@@ -192,10 +192,11 @@ func TestStreamOptionsWireKeepAlive(t *testing.T) {
 	client := &homekit.Client{}
 	setOptions(client, testSource(id), "bitrate=1920K#keepalive=600")
 	require.Equal(t, 600*time.Second, client.KeepAlive)
-	require.NotNil(t, client.OnKeepAliveError)
+	require.NotNil(t, client.OnKeepAlive)
 	require.False(t, client.Motion, "keep-alive without motion")
 	require.NotZero(t, client.Bitrate, "other options still read")
-	client.OnKeepAliveError(errors.New("closed")) // logs, does not panic
+	client.OnKeepAlive(errors.New("closed")) // logs, does not panic
+	client.OnKeepAlive(nil)
 
 	both := &homekit.Client{}
 	setOptions(both, testSource(id), "motion=1#keepalive=600")
@@ -206,7 +207,7 @@ func TestStreamOptionsWireKeepAlive(t *testing.T) {
 		off := &homekit.Client{}
 		setOptions(off, testSource(id), q)
 		require.Zero(t, off.KeepAlive, q)
-		require.Nil(t, off.OnKeepAliveError, q)
+		require.Nil(t, off.OnKeepAlive, q)
 	}
 
 	min := &homekit.Client{}

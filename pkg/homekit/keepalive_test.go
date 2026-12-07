@@ -25,14 +25,21 @@ func TestKeepAliveCharacteristicIsTheAccessoryName(t *testing.T) {
 	require.False(t, ok, "Name outside Accessory Information")
 }
 
-func newKeepAliveClient(t *testing.T, motion bool) (*Client, *fakeCamera, chan motionReport, chan error) {
+func newKeepAliveClient(t *testing.T, motion bool) (*Client, *fakeCamera, chan motionReport, chan error, chan struct{}) {
 	c, cam, reports := newMotionClient(t)
 	c.Motion = motion
 	c.KeepAlive = 20 * time.Millisecond
 	c.aliveAID, c.aliveIID = 1, 3
 	errs := make(chan error, 4)
-	c.OnKeepAliveError = func(err error) { errs <- err }
-	return c, cam, reports, errs
+	oks := make(chan struct{}, 16)
+	c.OnKeepAlive = func(err error) {
+		if err != nil {
+			errs <- err
+		} else {
+			oks <- struct{}{}
+		}
+	}
+	return c, cam, reports, errs, oks
 }
 
 // answerKeepAlive plays the camera side of one keep-alive read.
@@ -63,7 +70,7 @@ func waitDone(t *testing.T, done chan struct{}, what string) {
 }
 
 func TestKeepAliveReadsUntilStopped(t *testing.T) {
-	c, cam, reports, errs := newKeepAliveClient(t, false)
+	c, cam, reports, errs, oks := newKeepAliveClient(t, false)
 	done := runBackground(c)
 
 	for i := 0; i < 3; i++ {
@@ -79,10 +86,11 @@ func TestKeepAliveReadsUntilStopped(t *testing.T) {
 
 	require.Empty(t, errs, "a normal stop is not an error")
 	require.Empty(t, reports, "no motion without the motion option")
+	require.Len(t, oks, 3, "each successful read is reported")
 }
 
 func TestKeepAliveReportsADeadConnection(t *testing.T) {
-	c, cam, _, errs := newKeepAliveClient(t, false)
+	c, cam, _, errs, _ := newKeepAliveClient(t, false)
 	done := runBackground(c)
 
 	answerKeepAlive(t, cam)
@@ -98,7 +106,7 @@ func TestKeepAliveReportsADeadConnection(t *testing.T) {
 }
 
 func TestKeepAliveFollowsTheMotionSubscription(t *testing.T) {
-	c, cam, reports, errs := newKeepAliveClient(t, true)
+	c, cam, reports, errs, _ := newKeepAliveClient(t, true)
 	done := runBackground(c)
 
 	subscribe(t, cam, "0")
@@ -126,7 +134,7 @@ func TestKeepAliveFollowsTheMotionSubscription(t *testing.T) {
 }
 
 func TestKeepAliveAfterARefusedSubscription(t *testing.T) {
-	c, cam, reports, errs := newKeepAliveClient(t, true)
+	c, cam, reports, errs, _ := newKeepAliveClient(t, true)
 	done := runBackground(c)
 
 	method, _, _ := cam.request()
@@ -146,7 +154,7 @@ func TestKeepAliveAfterARefusedSubscription(t *testing.T) {
 }
 
 func TestKeepAliveNeedsItsCharacteristic(t *testing.T) {
-	c, cam, _, _ := newKeepAliveClient(t, false)
+	c, cam, _, _, _ := newKeepAliveClient(t, false)
 	c.aliveIID = 0
 	done := runBackground(c)
 	waitDone(t, done, "background waited without a characteristic to read")
@@ -159,7 +167,7 @@ func TestKeepAliveNeedsItsCharacteristic(t *testing.T) {
 }
 
 func TestKeepAliveOff(t *testing.T) {
-	c, cam, _, _ := newKeepAliveClient(t, false)
+	c, cam, _, _, _ := newKeepAliveClient(t, false)
 	c.KeepAlive = 0
 	done := runBackground(c)
 	waitDone(t, done, "background waited with the keep-alive off")
@@ -183,7 +191,7 @@ func TestStopEndsTheBackground(t *testing.T) {
 }
 
 func TestKeepAliveStopsWithoutWaitingForTheNextRead(t *testing.T) {
-	c, _, _, errs := newKeepAliveClient(t, false)
+	c, _, _, errs, _ := newKeepAliveClient(t, false)
 	c.KeepAlive = time.Hour
 	done := runBackground(c)
 	c.stopBackground() // the connection stays open
@@ -217,7 +225,7 @@ func refuseKeepAlive(t *testing.T, cam *fakeCamera) {
 
 func TestKeepAliveSurvivesAnErrorAnswer(t *testing.T) {
 	for _, motion := range []bool{false, true} {
-		c, cam, _, errs := newKeepAliveClient(t, motion)
+		c, cam, _, errs, _ := newKeepAliveClient(t, motion)
 		done := runBackground(c)
 		if motion {
 			subscribe(t, cam, "0")
@@ -240,7 +248,7 @@ func TestKeepAliveSurvivesAnErrorAnswer(t *testing.T) {
 }
 
 func TestKeepAliveGivesUpAfterThreeErrorAnswers(t *testing.T) {
-	c, cam, _, errs := newKeepAliveClient(t, false)
+	c, cam, _, errs, _ := newKeepAliveClient(t, false)
 	done := runBackground(c)
 
 	refuseKeepAlive(t, cam)

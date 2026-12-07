@@ -54,8 +54,8 @@ type Client struct {
 	motionNotified bool // a notification has been reported: the initial read is stale
 
 	// keep-alive: periodic read on the HAP connection, so the camera does not close it when idle
-	KeepAlive        time.Duration   `json:"-"` // read period, 0: off
-	OnKeepAliveError func(err error) `json:"-"` // the read failed: the connection is lost
+	KeepAlive   time.Duration   `json:"-"` // read period, 0: off
+	OnKeepAlive func(err error) `json:"-"` // after each read: nil, or why it failed
 
 	aliveAID uint64
 	aliveIID uint64 // 0: no characteristic to read
