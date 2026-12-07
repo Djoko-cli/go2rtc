@@ -52,6 +52,17 @@ type Client struct {
 	motionIID      uint64 // 0: no Motion Detected characteristic
 	motionMu       sync.Mutex
 	motionNotified bool // a notification has been reported: the initial read is stale
+
+	// keep-alive: periodic read on the HAP connection, so the camera does not close it when idle
+	KeepAlive        time.Duration   `json:"-"` // read period, 0: off
+	OnKeepAliveError func(err error) `json:"-"` // the read failed: the connection is lost
+
+	aliveAID uint64
+	aliveIID uint64 // 0: no characteristic to read
+
+	doneCh   chan struct{} // closed by Stop
+	doneOnce sync.Once
+	stopOnce sync.Once
 }
 
 func Dial(rawURL string, server *srtp.Server) (*Client, error) {
@@ -92,6 +103,9 @@ func (c *Client) GetMedias() []*core.Media {
 
 	if c.Motion {
 		c.motionAID, c.motionIID, _ = motionCharacteristic(acc)
+	}
+	if c.KeepAlive > 0 {
+		c.aliveAID, c.aliveIID, _ = keepAliveCharacteristic(acc)
 	}
 
 	char := acc.GetCharacter(camera.TypeSupportedVideoStreamConfiguration)
@@ -239,13 +253,8 @@ func (c *Client) Start() error {
 		}
 	}
 
-	if c.Motion {
-		// in the background: a camera that does not answer must not hold the stream
-		go func() {
-			if err := c.startMotion(); err != nil {
-				c.reportMotion(MotionUnknown, err)
-			}
-		}()
+	if c.Motion || c.KeepAlive > 0 {
+		go c.background()
 	}
 
 	<-deadline.C
@@ -350,6 +359,7 @@ func (c *Client) backchannelHandler(now func() time.Time) core.HandlerFunc {
 }
 
 func (c *Client) Stop() error {
+	c.stopBackground() // before the connection closes: the keep-alive ends quietly
 	c.txSession.Store(nil)
 
 	if c.videoSession != nil && c.videoSession.Remote != nil {

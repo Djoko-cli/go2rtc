@@ -2,6 +2,7 @@ package homekit
 
 import (
 	"bufio"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -184,4 +185,31 @@ func TestMotionAPIRefusesStreamsWithoutMotion(t *testing.T) {
 		res := openMotionAPI(t, query)
 		require.Equal(t, http.StatusNotFound, res.StatusCode, query)
 	}
+}
+
+func TestStreamOptionsWireKeepAlive(t *testing.T) {
+	const id = "02:00:00:00:00:06"
+	client := &homekit.Client{}
+	setOptions(client, testSource(id), "bitrate=1920K#keepalive=600")
+	require.Equal(t, 600*time.Second, client.KeepAlive)
+	require.NotNil(t, client.OnKeepAliveError)
+	require.False(t, client.Motion, "keep-alive without motion")
+	require.NotZero(t, client.Bitrate, "other options still read")
+	client.OnKeepAliveError(errors.New("closed")) // logs, does not panic
+
+	both := &homekit.Client{}
+	setOptions(both, testSource(id), "motion=1#keepalive=600")
+	require.True(t, both.Motion)
+	require.Equal(t, 600*time.Second, both.KeepAlive)
+
+	for _, q := range []string{"", "bitrate=1920K", "keepalive=0", "keepalive=9", "keepalive=-600", "keepalive=abc"} {
+		off := &homekit.Client{}
+		setOptions(off, testSource(id), q)
+		require.Zero(t, off.KeepAlive, q)
+		require.Nil(t, off.OnKeepAliveError, q)
+	}
+
+	min := &homekit.Client{}
+	setOptions(min, testSource(id), "keepalive=10")
+	require.Equal(t, homekit.KeepAliveMin, min.KeepAlive)
 }

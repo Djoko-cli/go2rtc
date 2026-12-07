@@ -21,6 +21,9 @@ const (
 
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if c.res == nil {
+		if c.reader == nil {
+			c.reader = bufio.NewReader(c.Conn) // as ListenEvents: a client built without Dial
+		}
 		if err := req.Write(c.Conn); err != nil {
 			return nil, err
 		}

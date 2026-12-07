@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/AlexxIT/go2rtc/internal/api"
 	"github.com/AlexxIT/go2rtc/internal/app"
@@ -166,6 +167,18 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 			}
 			log.Debug().Msgf("[homekit] motion %s: %s", id, motionValue(state))
 			motions.set(id, state)
+		}
+	}
+
+	// keepalive=<seconds>: periodic read, so the camera does not close the idle HAP connection
+	if d := time.Duration(core.Atoi(query.Get("keepalive"))) * time.Second; d > 0 {
+		if d < homekit.KeepAliveMin {
+			log.Warn().Msgf("[homekit] keepalive below %s: off", homekit.KeepAliveMin)
+			return
+		}
+		client.KeepAlive = d
+		client.OnKeepAliveError = func(err error) {
+			log.Warn().Err(err).Msg("[homekit] keepalive")
 		}
 	}
 }
