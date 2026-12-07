@@ -171,14 +171,15 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 	}
 
 	// keepalive=<seconds>: periodic read, so the camera does not close the idle HAP connection
-	if d := time.Duration(core.Atoi(query.Get("keepalive"))) * time.Second; d > 0 {
-		if d < homekit.KeepAliveMin {
-			log.Warn().Msgf("[homekit] keepalive below %s: off", homekit.KeepAliveMin)
-			return
-		}
-		client.KeepAlive = d
-		client.OnKeepAliveError = func(err error) {
-			log.Warn().Err(err).Msg("[homekit] keepalive")
+	if s := query.Get("keepalive"); s != "" && s != "0" {
+		// in seconds, compared before the conversion: a huge value must not wrap
+		if n := core.Atoi(s); n < int(homekit.KeepAliveMin/time.Second) || n > int(homekit.KeepAliveMax/time.Second) {
+			log.Warn().Msgf("[homekit] keepalive outside %s..%s: off", homekit.KeepAliveMin, homekit.KeepAliveMax)
+		} else {
+			client.KeepAlive = time.Duration(n) * time.Second
+			client.OnKeepAliveError = func(err error) {
+				log.Warn().Err(err).Msg("[homekit] keepalive")
+			}
 		}
 	}
 }

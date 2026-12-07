@@ -205,3 +205,75 @@ func TestGetMediasFindsTheKeepAliveCharacteristic(t *testing.T) {
 	require.Equal(t, uint64(1), c.aliveAID)
 	require.Equal(t, uint64(3), c.aliveIID)
 }
+
+// refuseKeepAlive plays the camera side of a keep-alive read answered with an error.
+func refuseKeepAlive(t *testing.T, cam *fakeCamera) {
+	t.Helper()
+	method, uri, _ := cam.request()
+	require.Equal(t, "GET", method)
+	require.Equal(t, "/characteristics?id=1.3", uri)
+	cam.send("HTTP/1.1 503 Service Unavailable", `{"status":-70402}`)
+}
+
+func TestKeepAliveSurvivesAnErrorAnswer(t *testing.T) {
+	for _, motion := range []bool{false, true} {
+		c, cam, _, errs := newKeepAliveClient(t, motion)
+		done := runBackground(c)
+		if motion {
+			subscribe(t, cam, "0")
+		}
+
+		answerKeepAlive(t, cam)
+		refuseKeepAlive(t, cam) // its body must not spoil the next answer
+		answerKeepAlive(t, cam)
+		refuseKeepAlive(t, cam)
+		refuseKeepAlive(t, cam)
+		answerKeepAlive(t, cam) // a success resets the count of failures
+		refuseKeepAlive(t, cam)
+		answerKeepAlive(t, cam)
+
+		c.stopBackground()
+		_ = cam.conn.Close()
+		waitDone(t, done, "the keep-alive did not stop")
+		require.Len(t, errs, 4, "each error answer is reported, none ends the keep-alive")
+	}
+}
+
+func TestKeepAliveGivesUpAfterThreeErrorAnswers(t *testing.T) {
+	c, cam, _, errs := newKeepAliveClient(t, false)
+	done := runBackground(c)
+
+	refuseKeepAlive(t, cam)
+	refuseKeepAlive(t, cam)
+	refuseKeepAlive(t, cam)
+
+	waitDone(t, done, "the keep-alive did not give up")
+	require.Len(t, errs, 3)
+}
+
+// closeProbe is a transport that records whether the background work was
+// already told to stop when the connection closes.
+type closeProbe struct {
+	c          *Client
+	stopped    bool
+	closeCalls int
+}
+
+func (p *closeProbe) Close() error {
+	p.closeCalls++
+	select {
+	case <-p.c.done():
+		p.stopped = true
+	default:
+	}
+	return nil
+}
+
+func TestStopSignalsBeforeClosingTheConnection(t *testing.T) {
+	c := &Client{}
+	probe := &closeProbe{c: c}
+	c.Transport = probe
+	require.NoError(t, c.Stop())
+	require.Equal(t, 1, probe.closeCalls)
+	require.True(t, probe.stopped, "the keep-alive must know before its read fails")
+}

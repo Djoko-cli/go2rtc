@@ -1,7 +1,9 @@
 package homekit
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/hap"
@@ -17,7 +19,14 @@ const (
 	typeName                 = "23"
 
 	KeepAliveMin = 10 * time.Second // shorter periods are refused by the stream option
+	KeepAliveMax = time.Hour        // longer periods too
+
+	keepAliveMaxFailures = 3 // error answers in a row before giving up
 )
+
+// errKeepAliveAnswer: the camera answered the read with an error status, the
+// connection is alive.
+var errKeepAliveAnswer = errors.New("homekit: keepalive: error answer")
 
 // keepAliveCharacteristic finds the Name of the Accessory Information service:
 // every HAP accessory has it, and reading it changes nothing.
@@ -35,7 +44,8 @@ func keepAliveCharacteristic(acc *hap.Accessory) (aid, iid uint64, ok bool) {
 
 // background talks to the camera after the stream has started: the motion
 // subscription, then the keep-alive. One goroutine, so the requests on the
-// HAP connection never overlap.
+// HAP connection never overlap: Do pairs answers with requests by their
+// order only, it takes one caller at a time.
 func (c *Client) background() {
 	if c.Motion {
 		// a camera that does not answer must not hold the stream
@@ -53,28 +63,59 @@ func (c *Client) background() {
 }
 
 // keepAlive reads the keep-alive characteristic every KeepAlive, until stop
-// is closed or a read fails. A failure after stop is the closing connection,
-// not an error.
+// is closed, the connection is lost, or the camera answers with an error
+// keepAliveMaxFailures times in a row. Each error answer before that is
+// reported to OnKeepAliveError. A failure after stop is the closing
+// connection, not an error.
 func (c *Client) keepAlive(stop <-chan struct{}) error {
 	ticker := time.NewTicker(c.KeepAlive)
 	defer ticker.Stop()
 
-	query := fmt.Sprintf("%d.%d", c.aliveAID, c.aliveIID)
+	path := fmt.Sprintf("%s?id=%d.%d", hap.PathCharacteristics, c.aliveAID, c.aliveIID)
+	failures := 0
 	for {
 		select {
 		case <-stop:
 			return nil
 		case <-ticker.C:
 		}
-		if _, err := c.hap.GetCharacters(query); err != nil {
-			select {
-			case <-stop:
-				return nil
-			default:
-				return err
-			}
+
+		err := c.readKeepAlive(path)
+		if err == nil {
+			failures = 0
+			continue
+		}
+		select {
+		case <-stop:
+			return nil
+		default:
+		}
+		if !errors.Is(err, errKeepAliveAnswer) {
+			return err // the connection is lost
+		}
+		if failures++; failures >= keepAliveMaxFailures {
+			return err
+		}
+		if c.OnKeepAliveError != nil {
+			c.OnKeepAliveError(err)
 		}
 	}
+}
+
+// readKeepAlive reads the whole answer, even an error one, so that the next
+// answer starts at its first byte.
+func (c *Client) readKeepAlive(path string) error {
+	res, err := c.hap.Get(path)
+	if res == nil {
+		return err // no answer
+	}
+	if _, rerr := io.Copy(io.Discard, res.Body); rerr != nil {
+		return rerr
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %s", errKeepAliveAnswer, res.Status)
+	}
+	return nil
 }
 
 // done is closed when the producer stops.

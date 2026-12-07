@@ -202,7 +202,7 @@ func TestStreamOptionsWireKeepAlive(t *testing.T) {
 	require.True(t, both.Motion)
 	require.Equal(t, 600*time.Second, both.KeepAlive)
 
-	for _, q := range []string{"", "bitrate=1920K", "keepalive=0", "keepalive=9", "keepalive=-600", "keepalive=abc"} {
+	for _, q := range []string{"", "bitrate=1920K", "keepalive=0", "keepalive=9", "keepalive=-600", "keepalive=abc", "keepalive=3601", "keepalive=9999999999"} {
 		off := &homekit.Client{}
 		setOptions(off, testSource(id), q)
 		require.Zero(t, off.KeepAlive, q)
@@ -212,4 +212,8 @@ func TestStreamOptionsWireKeepAlive(t *testing.T) {
 	min := &homekit.Client{}
 	setOptions(min, testSource(id), "keepalive=10")
 	require.Equal(t, homekit.KeepAliveMin, min.KeepAlive)
+
+	max := &homekit.Client{}
+	setOptions(max, testSource(id), "keepalive=3600")
+	require.Equal(t, homekit.KeepAliveMax, max.KeepAlive)
 }

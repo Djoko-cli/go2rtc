@@ -19,6 +19,8 @@ const (
 	PathResource        = "/resource"
 )
 
+// Do sends a request and returns its answer. Answers are paired with requests
+// by their order only: one caller at a time.
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if c.res == nil {
 		if c.reader == nil {
