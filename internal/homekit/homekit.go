@@ -38,6 +38,7 @@ func Init() {
 	api.HandleFunc("api/homekit", apiHomekit)
 	api.HandleFunc("api/homekit/accessories", apiHomekitAccessories)
 	api.HandleFunc("api/homekit/motion", apiHomekitMotion)
+	api.HandleFunc("api/homekit/doorbell", apiHomekitDoorbell)
 	api.HandleFunc("api/discovery/homekit", apiDiscovery)
 
 	if cfg.Mod == nil {
@@ -167,6 +168,28 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 			}
 			log.Debug().Msgf("[homekit] motion %s: %s", id, motionValue(state))
 			motions.set(id, state)
+		}
+	}
+
+	// doorbell=1: subscription to the doorbell button; a press is rare and
+	// precious to find again, so the subscription and each press are logged at info
+	if query.Get("doorbell") == "1" {
+		id := deviceID(rawURL)
+		client.Doorbell = true
+		client.OnDoorbell = func(state homekit.DoorbellState, err error) {
+			switch {
+			case err != nil:
+				log.Warn().Err(err).Msgf("[homekit] doorbell %s: unknown", id)
+			case state == homekit.DoorbellSubscribed:
+				log.Info().Msgf("[homekit] doorbell %s: subscribed", id)
+			default:
+				log.Info().Msgf("[homekit] doorbell %s: unknown, connection closed", id)
+			}
+			doorbells.setState(id, state)
+		}
+		client.OnPress = func(press homekit.DoorbellPress) {
+			log.Info().Msgf("[homekit] doorbell %s: %s press", id, doorbellPressName(press))
+			doorbells.press(id, press, time.Now())
 		}
 	}
 

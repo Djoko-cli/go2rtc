@@ -53,6 +53,17 @@ type Client struct {
 	motionMu       sync.Mutex
 	motionNotified bool // a notification has been reported: the initial read is stale
 
+	// doorbell: subscription to the camera doorbell button
+	Doorbell   bool                                 `json:"-"` // subscribe when the stream starts
+	OnDoorbell func(state DoorbellState, err error) `json:"-"` // DoorbellSubscribed, then DoorbellUnknown
+	OnPress    func(press DoorbellPress)            `json:"-"` // every press
+
+	doorbellAID uint64
+	doorbellIID uint64 // 0: no doorbell button
+	doorbellMu  sync.Mutex
+
+	listenOnce sync.Once // one events listener for the motion and the doorbell
+
 	// keep-alive: periodic read on the HAP connection, so the camera does not close it when idle
 	KeepAlive   time.Duration   `json:"-"` // read period, 0: off
 	OnKeepAlive func(err error) `json:"-"` // after each read: nil, or why it failed
@@ -103,6 +114,9 @@ func (c *Client) GetMedias() []*core.Media {
 
 	if c.Motion {
 		c.motionAID, c.motionIID, _ = motionCharacteristic(acc)
+	}
+	if c.Doorbell {
+		c.doorbellAID, c.doorbellIID, _ = doorbellCharacteristic(acc)
 	}
 	if c.KeepAlive > 0 {
 		c.aliveAID, c.aliveIID, _ = keepAliveCharacteristic(acc)
@@ -253,7 +267,7 @@ func (c *Client) Start() error {
 		}
 	}
 
-	if c.Motion || c.KeepAlive > 0 {
+	if c.Motion || c.Doorbell || c.KeepAlive > 0 {
 		go c.background()
 	}
 

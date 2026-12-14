@@ -43,7 +43,7 @@ func keepAliveCharacteristic(acc *hap.Accessory) (aid, iid uint64, ok bool) {
 }
 
 // background talks to the camera after the stream has started: the motion
-// subscription, then the keep-alive. One goroutine, so the requests on the
+// and doorbell subscriptions, then the keep-alive. One goroutine, so the requests on the
 // HAP connection never overlap: Do pairs answers with requests by their
 // order only, it takes one caller at a time.
 func (c *Client) background() {
@@ -51,6 +51,11 @@ func (c *Client) background() {
 		// a camera that does not answer must not hold the stream
 		if err := c.startMotion(); err != nil {
 			c.reportMotion(MotionUnknown, err)
+		}
+	}
+	if c.Doorbell {
+		if err := c.startDoorbell(); err != nil {
+			c.reportDoorbell(DoorbellUnknown, err)
 		}
 	}
 

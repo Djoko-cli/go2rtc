@@ -39,18 +39,14 @@ func motionCharacteristic(acc *hap.Accessory) (aid, iid uint64, ok bool) {
 
 // startMotion subscribes to Motion Detected notifications on the HAP
 // connection of the stream, then reads the current value. From then on the
-// connection is read in the background: OnMotion receives every change, then
-// MotionUnknown when the connection stops.
+// connection is read in the background (listen): OnMotion receives every
+// change, then MotionUnknown when the connection stops.
 func (c *Client) startMotion() error {
 	if c.motionIID == 0 {
 		return errors.New("homekit: camera without motion sensor")
 	}
 
-	done := c.hap.ListenEvents(c.motionEvent)
-	go func() {
-		<-done
-		c.reportMotion(MotionUnknown, nil)
-	}()
+	c.listen()
 
 	body := fmt.Sprintf(`{"characteristics":[{"aid":%d,"iid":%d,"ev":true}]}`, c.motionAID, c.motionIID)
 	res, err := c.hap.Put(hap.PathCharacteristics, hap.MimeJSON, strings.NewReader(body))
@@ -91,24 +87,14 @@ func subscribed(res *http.Response) error {
 			}
 		}
 	}
-	return errors.New("homekit: motion subscription refused: " + res.Status)
-}
-
-func (c *Client) motionEvent(res *http.Response) {
-	var v hap.JSONCharacters
-	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
-		return
-	}
-	for _, char := range v.Value {
-		c.motionValue(uint64(char.AID), char.IID, char.Value, false)
-	}
+	return errors.New("homekit: subscription refused: " + res.Status)
 }
 
 // motionValue reports a Motion Detected value: every notification, but the
 // initial read only while no notification has been reported, because a
 // notification is as recent as the read, or newer.
 func (c *Client) motionValue(aid, iid uint64, value any, initial bool) {
-	if aid != c.motionAID || iid != c.motionIID {
+	if c.motionIID == 0 || aid != c.motionAID || iid != c.motionIID {
 		return
 	}
 	var state MotionState

@@ -66,12 +66,18 @@ func (h *motionHub) subscribe(id string) (<-chan homekit.MotionState, homekit.Mo
 // motionDeviceID returns the device_id of the HomeKit source with the motion
 // option (#motion=1) among the sources of a stream.
 func motionDeviceID(sources []string) string {
+	return optionDeviceID(sources, "motion")
+}
+
+// optionDeviceID returns the device_id of the HomeKit source with the given
+// option set to 1 (#motion=1, #doorbell=1) among the sources of a stream.
+func optionDeviceID(sources []string, option string) string {
 	for _, source := range sources {
 		if !strings.HasPrefix(source, "homekit://") {
 			continue
 		}
 		rawURL, rawQuery, _ := strings.Cut(source, "#")
-		if streams.ParseQuery(rawQuery).Get("motion") != "1" {
+		if streams.ParseQuery(rawQuery).Get(option) != "1" {
 			continue
 		}
 		if id := deviceID(rawURL); id != "" {
