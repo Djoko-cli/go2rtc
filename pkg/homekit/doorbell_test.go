@@ -234,3 +234,15 @@ func TestDoorbellOnlyIgnoresMotion(t *testing.T) {
 	default:
 	}
 }
+
+// A subscription answered just before the connection closes must not leave
+// the state subscribed after the unknown of the close.
+func TestDoorbellNoSubscribedAfterClose(t *testing.T) {
+	c, cam, reports, _ := newDoorbellClient(t, false)
+	c.listen()
+	_ = cam.conn.Close()
+	require.Equal(t, doorbellReport{DoorbellUnknown, -1, nil}, nextDoorbell(t, reports))
+
+	c.reportDoorbell(DoorbellSubscribed, nil) // startDoorbell, late
+	noDoorbell(t, reports)
+}

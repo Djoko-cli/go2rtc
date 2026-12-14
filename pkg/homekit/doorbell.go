@@ -77,6 +77,9 @@ func (c *Client) listen() {
 		go func() {
 			<-done
 			c.reportMotion(MotionUnknown, nil)
+			c.doorbellMu.Lock()
+			c.eventsClosed = true // a subscription answered just before the close must not report subscribed after it
+			c.doorbellMu.Unlock()
 			c.reportDoorbell(DoorbellUnknown, nil)
 		}()
 	})
@@ -119,10 +122,14 @@ func (c *Client) doorbellValue(aid, iid uint64, value any) {
 	}
 }
 
-// reportDoorbell serializes the calls to OnDoorbell and OnPress.
+// reportDoorbell serializes the calls to OnDoorbell and OnPress. Once the
+// connection is closed, the state stays unknown.
 func (c *Client) reportDoorbell(state DoorbellState, err error) {
 	c.doorbellMu.Lock()
 	defer c.doorbellMu.Unlock()
+	if state == DoorbellSubscribed && c.eventsClosed {
+		return
+	}
 	if c.OnDoorbell != nil {
 		c.OnDoorbell(state, err)
 	}

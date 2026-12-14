@@ -58,9 +58,10 @@ type Client struct {
 	OnDoorbell func(state DoorbellState, err error) `json:"-"` // DoorbellSubscribed, then DoorbellUnknown
 	OnPress    func(press DoorbellPress)            `json:"-"` // every press
 
-	doorbellAID uint64
-	doorbellIID uint64 // 0: no doorbell button
-	doorbellMu  sync.Mutex
+	doorbellAID  uint64
+	doorbellIID  uint64 // 0: no doorbell button
+	doorbellMu   sync.Mutex
+	eventsClosed bool // the events listener has stopped, under doorbellMu
 
 	listenOnce sync.Once // one events listener for the motion and the doorbell
 

@@ -176,15 +176,19 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 	if query.Get("doorbell") == "1" {
 		id := deviceID(rawURL)
 		client.Doorbell = true
+		subscribed := false // the calls are serialized by the producer
 		client.OnDoorbell = func(state homekit.DoorbellState, err error) {
 			switch {
 			case err != nil:
 				log.Warn().Err(err).Msgf("[homekit] doorbell %s: unknown", id)
 			case state == homekit.DoorbellSubscribed:
 				log.Info().Msgf("[homekit] doorbell %s: subscribed", id)
-			default:
+			case subscribed:
 				log.Info().Msgf("[homekit] doorbell %s: unknown, connection closed", id)
+			default:
+				log.Debug().Msgf("[homekit] doorbell %s: unknown, connection closed", id)
 			}
+			subscribed = state == homekit.DoorbellSubscribed
 			doorbells.setState(id, state)
 		}
 		client.OnPress = func(press homekit.DoorbellPress) {
