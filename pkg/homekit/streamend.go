@@ -30,6 +30,31 @@ type StreamEnd struct {
 	Rejected int64 // RTP packets of the two sessions that failed to decrypt or to parse
 
 	Drops srtp.Drops // dropped by the SRTP server during the stream, for the whole server (all cameras)
+
+	Service  uint64 // iid of the streaming service in use
+	Statuses string // streaming status of every streaming service at the setup, "<iid>:<status> …"
+}
+
+// endStreamWait bounds the end command: a camera that does not answer must not hold the stop.
+var endStreamWait = 2 * time.Second
+
+// endStream asks the camera to end the stream session, if one was set up, waiting at most
+// endStreamWait. Past the wait the connection closes anyway, which ends a request left waiting.
+func (c *Client) endStream() {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.hapMu.Lock()
+		defer c.hapMu.Unlock()
+		if c.closeStream != nil {
+			_ = c.closeStream()
+			c.closeStream = nil // once
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(endStreamWait):
+	}
 }
 
 // timeout is the wait for a packet before the stream ends.

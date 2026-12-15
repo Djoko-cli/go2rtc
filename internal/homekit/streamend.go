@@ -15,8 +15,8 @@ func streamEndLine(id string, end homekit.StreamEnd) string {
 	if !end.Stopped {
 		reason = "no packet for " + end.Timeout.String()
 	}
-	fmt.Fprintf(&b, "[homekit] stream %s ended: %s, after %s, video=%d audio=%d",
-		id, reason, round(end.Length), end.Video, end.Audio)
+	fmt.Fprintf(&b, "[homekit] stream %s ended: %s, after %s, service %d (%s), video=%d audio=%d",
+		id, reason, round(end.Length), end.Service, end.Statuses, end.Video, end.Audio)
 	if end.FirstVideo < 0 {
 		b.WriteString(", no video packet")
 	} else {

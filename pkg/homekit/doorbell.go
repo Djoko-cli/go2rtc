@@ -57,11 +57,13 @@ func (c *Client) startDoorbell() error {
 	c.listen()
 
 	body := fmt.Sprintf(`{"characteristics":[{"aid":%d,"iid":%d,"ev":true}]}`, c.doorbellAID, c.doorbellIID)
+	c.hapMu.Lock()
 	res, err := c.hap.Put(hap.PathCharacteristics, hap.MimeJSON, strings.NewReader(body))
-	if err != nil {
-		return err
+	if err == nil {
+		err = subscribed(res)
 	}
-	if err = subscribed(res); err != nil {
+	c.hapMu.Unlock()
+	if err != nil {
 		return err
 	}
 	c.reportDoorbell(DoorbellSubscribed, nil)

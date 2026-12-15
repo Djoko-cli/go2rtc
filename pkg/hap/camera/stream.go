@@ -2,6 +2,8 @@ package camera
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/hap"
@@ -12,6 +14,15 @@ type Stream struct {
 	id      string
 	client  *hap.Client
 	service *hap.Service
+
+	// Statuses: the streaming status of every streaming service when the stream was set up,
+	// as "<iid>:<status>", in the order of the accessory (for logs)
+	Statuses string
+}
+
+// ServiceIID is the streaming service the stream uses.
+func (s *Stream) ServiceIID() uint64 {
+	return s.service.IID
 }
 
 func NewStream(
@@ -83,23 +94,48 @@ func (s *Stream) GetFreeStream() error {
 		return err
 	}
 
+	s.service, s.Statuses, err = FreeStream(acc)
+	return err
+}
+
+// FreeStream returns the first streaming service with the status available, and the
+// status of every streaming service read until the choice and after it.
+func FreeStream(acc *hap.Accessory) (*hap.Service, string, error) {
+	var free *hap.Service
+	var statuses []string
+
 	for _, srv := range acc.Services {
 		for _, char := range srv.Characters {
 			if char.Type == TypeStreamingStatus {
 				var status StreamingStatus
-				if err = char.ReadTLV8(&status); err != nil {
-					return err
+				if err := char.ReadTLV8(&status); err != nil {
+					return nil, strings.Join(statuses, " "), err
 				}
 
-				if status.Status == StreamingStatusAvailable {
-					s.service = srv
-					return nil
+				statuses = append(statuses, fmt.Sprintf("%d:%s", srv.IID, statusName(status.Status)))
+				if free == nil && status.Status == StreamingStatusAvailable {
+					free = srv
 				}
 			}
 		}
 	}
 
-	return errors.New("hap: no free streams")
+	if free == nil {
+		return nil, strings.Join(statuses, " "), errors.New("hap: no free streams")
+	}
+	return free, strings.Join(statuses, " "), nil
+}
+
+func statusName(status byte) string {
+	switch status {
+	case StreamingStatusAvailable:
+		return "available"
+	case StreamingStatusInUse:
+		return "in-use"
+	case StreamingStatusUnavailable:
+		return "unavailable"
+	}
+	return fmt.Sprintf("status-%d", status)
 }
 
 func (s *Stream) ExchangeEndpoints(videoSession, audioSession *srtp.Session) error {

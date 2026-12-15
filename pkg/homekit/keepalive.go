@@ -115,6 +115,8 @@ func (c *Client) reportKeepAlive(err error) {
 // readKeepAlive reads the whole answer, even an error one, so that the next
 // answer starts at its first byte.
 func (c *Client) readKeepAlive(path string) error {
+	c.hapMu.Lock()
+	defer c.hapMu.Unlock()
 	res, err := c.hap.Get(path)
 	if res == nil {
 		return err // no answer

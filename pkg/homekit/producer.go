@@ -47,6 +47,15 @@ type Client struct {
 	Timeout time.Duration       `json:"-"` // wait for a packet before the stream ends, 0: core.ConnDeadline
 	OnEnd   func(end StreamEnd) `json:"-"` // each end of a started stream
 
+	// EndSession: when the producer stops, ask the camera to end the stream session
+	// (Selected RTP Stream Configuration, command end) before closing the HAP connection
+	EndSession  bool         `json:"-"`
+	closeStream func() error // the end command of the started stream, nil before; under hapMu
+
+	// hapMu serializes the requests on the HAP connection between the producer, the
+	// background goroutine and Stop: Do pairs answers with requests by their order only
+	hapMu sync.Mutex
+
 	// motion: subscription to the camera Motion Detected notifications
 	Motion   bool                               `json:"-"` // subscribe when the stream starts
 	OnMotion func(state MotionState, err error) `json:"-"` // every change, then MotionUnknown
@@ -218,8 +227,13 @@ func (c *Client) Start() error {
 	c.videoSession = &srtp.Session{Local: c.srtpEndpoint()}
 	c.audioSession = &srtp.Session{Local: c.srtpEndpoint()}
 
-	var err error
-	c.stream, err = camera.NewStream(c.hap, videoCodec, audioCodec, c.videoSession, c.audioSession, c.Bitrate)
+	c.hapMu.Lock()
+	stream, err := camera.NewStream(c.hap, videoCodec, audioCodec, c.videoSession, c.audioSession, c.Bitrate)
+	if err == nil {
+		c.stream = stream
+		c.closeStream = stream.Close
+	}
+	c.hapMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -302,9 +316,11 @@ func (c *Client) Start() error {
 			stopped = true
 		default:
 		}
-		c.OnEnd(stats.end(time.Now(), stopped, timeout, drops, c.srtp.Drops(),
+		end := stats.end(time.Now(), stopped, timeout, drops, c.srtp.Drops(),
 			c.videoSession.ReceivedRTCP.Load()+c.audioSession.ReceivedRTCP.Load(),
-			c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load()))
+			c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load())
+		end.Service, end.Statuses = stream.ServiceIID(), stream.Statuses
+		c.OnEnd(end)
 	}
 
 	return nil
@@ -409,6 +425,10 @@ func (c *Client) backchannelHandler(now func() time.Time) core.HandlerFunc {
 func (c *Client) Stop() error {
 	c.stopBackground() // before the connection closes: the keep-alive ends quietly
 	c.txSession.Store(nil)
+
+	if c.EndSession {
+		c.endStream()
+	}
 
 	if c.videoSession != nil && c.videoSession.Remote != nil {
 		c.srtp.DelSession(c.videoSession)

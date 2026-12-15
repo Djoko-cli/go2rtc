@@ -167,6 +167,8 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 
 	query := streams.ParseQuery(rawQuery)
 	setTimeout(client, query.Get("timeout"))
+	// endsession=1: end the stream session on the camera before closing the HAP connection
+	client.EndSession = query.Get("endsession") == "1"
 	client.MaxWidth = core.Atoi(query.Get("maxwidth"))
 	client.MaxHeight = core.Atoi(query.Get("maxheight"))
 	client.Bitrate = parseBitrate(query.Get("bitrate"))

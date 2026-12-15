@@ -49,15 +49,19 @@ func (c *Client) startMotion() error {
 	c.listen()
 
 	body := fmt.Sprintf(`{"characteristics":[{"aid":%d,"iid":%d,"ev":true}]}`, c.motionAID, c.motionIID)
+	c.hapMu.Lock()
 	res, err := c.hap.Put(hap.PathCharacteristics, hap.MimeJSON, strings.NewReader(body))
+	if err == nil {
+		err = subscribed(res)
+	}
+	c.hapMu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err = subscribed(res); err != nil {
-		return err
-	}
 
+	c.hapMu.Lock()
 	chars, err := c.hap.GetCharacters(fmt.Sprintf("%d.%d", c.motionAID, c.motionIID))
+	c.hapMu.Unlock()
 	if err != nil {
 		return err
 	}
