@@ -47,6 +47,9 @@ type Client struct {
 	Timeout time.Duration       `json:"-"` // wait for a packet before the stream ends, 0: core.ConnDeadline
 	OnEnd   func(end StreamEnd) `json:"-"` // each end of a started stream
 
+	StatsEvery time.Duration         `json:"-"` // period of OnStats while the stream runs, 0: off
+	OnStats    func(stats StreamEnd) `json:"-"` // the counters of the running stream, Running set
+
 	// EndSession: when the producer stops, ask the camera to end the stream session
 	// (Selected RTP Stream Configuration, command end) before closing the HAP connection
 	EndSession  bool         `json:"-"`
@@ -307,7 +310,22 @@ func (c *Client) Start() error {
 		go c.background()
 	}
 
-	<-deadline.C
+	var tick <-chan time.Time
+	if c.StatsEvery > 0 && c.OnStats != nil {
+		ticker := time.NewTicker(c.StatsEvery)
+		defer ticker.Stop()
+		tick = ticker.C
+	}
+	for running := true; running; {
+		select {
+		case <-deadline.C:
+			running = false
+		case <-tick:
+			report := c.streamReport(stats, stream, timeout, drops, false)
+			report.Running = true
+			c.OnStats(report)
+		}
+	}
 
 	if c.OnEnd != nil {
 		stopped := false
@@ -316,15 +334,24 @@ func (c *Client) Start() error {
 			stopped = true
 		default:
 		}
-		end := stats.end(time.Now(), stopped, timeout, drops, c.srtp.Drops(),
-			c.videoSession.ReceivedRTCP.Load()+c.audioSession.ReceivedRTCP.Load(),
-			c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load())
-		end.Service, end.Statuses = stream.ServiceIID(), stream.Statuses
-		end.reports(c.videoSession, c.audioSession)
-		c.OnEnd(end)
+		c.OnEnd(c.streamReport(stats, stream, timeout, drops, stopped))
 	}
 
 	return nil
+}
+
+// streamReport gathers the counters of the started stream, now.
+func (c *Client) streamReport(stats *streamStats, stream *camera.Stream, timeout time.Duration, drops srtp.Drops, stopped bool) StreamEnd {
+	end := stats.end(time.Now(), stopped, timeout, drops, c.srtp.Drops(),
+		c.videoSession.ReceivedRTCP.Load()+c.audioSession.ReceivedRTCP.Load(),
+		c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load())
+	end.Service, end.Statuses = stream.ServiceIID(), stream.Statuses
+	end.reports(c.videoSession, c.audioSession)
+	end.Unknown = c.srtp.UnknownSince(stats.start)
+	if len(end.Unknown) > maxUnknownReported {
+		end.Unknown = end.Unknown[:maxUnknownReported]
+	}
+	return end
 }
 
 // AddTrack - backchannel: sends the consumer audio to the camera speaker

@@ -3,9 +3,11 @@ package srtp
 import (
 	"encoding/binary"
 	"net"
+	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Server struct {
@@ -19,6 +21,40 @@ type Server struct {
 	lastUnknownSSRC atomic.Uint32 // the SSRC of the last one
 	otherType       atomic.Int64  // neither RTP with payload type 99 or 110, nor RTCP
 	lastOtherType   atomic.Uint32 // the second byte of the last one
+
+	unknownMu sync.Mutex
+	unknown   map[uint32]*UnknownSSRC // by SSRC, at most maxUnknown
+}
+
+// maxUnknown bounds the table of unknown SSRCs: past it, new SSRCs are only counted.
+const maxUnknown = 64
+
+// UnknownSSRC describes the packets of one SSRC that no session expects.
+type UnknownSSRC struct {
+	SSRC        uint32
+	RTP, RTCP   int64
+	PayloadType byte   // second byte of the last packet: RTP payload type with marker, or RTCP type
+	From        string // address of the last packet
+	First, Last time.Time
+}
+
+// UnknownSince returns the unknown SSRCs seen at or after t, the most packets first.
+func (s *Server) UnknownSince(t time.Time) []UnknownSSRC {
+	s.unknownMu.Lock()
+	var list []UnknownSSRC
+	for _, u := range s.unknown {
+		if !u.Last.Before(t) {
+			list = append(list, *u)
+		}
+	}
+	s.unknownMu.Unlock()
+	sort.Slice(list, func(i, j int) bool {
+		if a, b := list[i].RTP+list[i].RTCP, list[j].RTP+list[j].RTCP; a != b {
+			return a > b
+		}
+		return list[i].SSRC < list[j].SSRC
+	})
+	return list
 }
 
 // Drops counts the packets the server dropped before any session.
@@ -103,7 +139,7 @@ func (s *Server) GetSession(ssrc uint32) (session *Session) {
 func (s *Server) handle() error {
 	b := make([]byte, 2048)
 	for {
-		n, _, err := s.conn.ReadFrom(b)
+		n, addr, err := s.conn.ReadFrom(b)
 		if err != nil {
 			return err
 		}
@@ -123,6 +159,7 @@ func (s *Server) handle() error {
 				session.ReadRTP(b[:n])
 			} else {
 				s.dropSSRC(ssrc)
+				s.noteUnknown(ssrc, true, b[1], addr)
 			}
 
 		case 200, 201, 202, 203, 204, 205, 206, 207:
@@ -132,6 +169,7 @@ func (s *Server) handle() error {
 				session.ReadRTCP(b[:n])
 			} else {
 				s.dropSSRC(ssrc)
+				s.noteUnknown(ssrc, false, b[1], addr)
 			}
 
 		default:
@@ -143,6 +181,33 @@ func (s *Server) handle() error {
 func (s *Server) dropSSRC(ssrc uint32) {
 	s.unknownSSRC.Add(1)
 	s.lastUnknownSSRC.Store(ssrc)
+}
+
+func (s *Server) noteUnknown(ssrc uint32, rtp bool, pt byte, addr net.Addr) {
+	now := time.Now()
+	s.unknownMu.Lock()
+	defer s.unknownMu.Unlock()
+	if s.unknown == nil {
+		s.unknown = map[uint32]*UnknownSSRC{}
+	}
+	u := s.unknown[ssrc]
+	if u == nil {
+		if len(s.unknown) >= maxUnknown {
+			return
+		}
+		u = &UnknownSSRC{SSRC: ssrc, First: now}
+		s.unknown[ssrc] = u
+	}
+	if rtp {
+		u.RTP++
+	} else {
+		u.RTCP++
+	}
+	u.PayloadType = pt
+	if addr != nil {
+		u.From = addr.String()
+	}
+	u.Last = now
 }
 
 func (s *Server) dropOther(n int, b []byte) {

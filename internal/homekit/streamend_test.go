@@ -66,3 +66,35 @@ func TestStreamOptionsWireEndSession(t *testing.T) {
 		require.False(t, off.EndSession, "without the option, the stop is unchanged: %q", q)
 	}
 }
+
+func TestStreamOptionsWireStats(t *testing.T) {
+	const id = "02:00:00:00:00:24"
+	on := &homekit.Client{}
+	setOptions(on, testSource(id), "doorbell=1#timeout=30#stats=600")
+	require.Equal(t, 10*time.Minute, on.StatsEvery)
+	require.NotNil(t, on.OnStats)
+	require.Equal(t, 30*time.Second, on.Timeout, "other options still read")
+	on.OnStats(homekit.StreamEnd{Running: true}) // logs, does not panic
+
+	for _, q := range []string{"", "stats=0", "stats=59", "stats=3601", "stats=abc"} {
+		off := &homekit.Client{}
+		setOptions(off, testSource(id), q)
+		require.Zero(t, off.StatsEvery, q)
+		require.Nil(t, off.OnStats, q)
+	}
+}
+
+func TestStreamRunningLineWithUnknownSSRCs(t *testing.T) {
+	first := time.Date(2026, 1, 1, 18, 20, 1, 0, time.UTC)
+	line := streamEndLine("x", homekit.StreamEnd{
+		Running: true, Length: 10 * time.Minute, FirstVideo: time.Second,
+		Unknown: []srtp.UnknownSSRC{
+			{SSRC: 0xaa6ca055, RTP: 13000, RTCP: 12, PayloadType: 0x80 | 110, From: "192.0.2.20:51000", First: first, Last: first.Add(time.Hour)},
+			{SSRC: 2, RTCP: 4, PayloadType: 200, From: "192.0.2.21:52000", First: first, Last: first},
+		},
+	})
+	require.Contains(t, line, "stream x running, after 10m0s")
+	require.NotContains(t, line, "ended")
+	require.Contains(t, line, ", unknown ssrc seen: aa6ca055 rtp pt 110 x13000 rtcp x12 from 192.0.2.20:51000 (first 18:20:01Z, last 19:20:01Z); "+
+		"00000002 rtcp type 200 x4 from 192.0.2.21:52000 (first 18:20:01Z, last 18:20:01Z)")
+}

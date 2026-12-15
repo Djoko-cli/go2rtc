@@ -6,16 +6,20 @@ import (
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/homekit"
+	"github.com/AlexxIT/go2rtc/pkg/srtp"
 )
 
 // streamEndLine describes the end of a HomeKit stream in one log line.
 func streamEndLine(id string, end homekit.StreamEnd) string {
 	var b strings.Builder
-	reason := "stopped"
-	if !end.Stopped {
-		reason = "no packet for " + end.Timeout.String()
+	reason := "ended: stopped"
+	switch {
+	case end.Running:
+		reason = "running"
+	case !end.Stopped:
+		reason = "ended: no packet for " + end.Timeout.String()
 	}
-	fmt.Fprintf(&b, "[homekit] stream %s ended: %s, after %s, service %d (%s), video=%d audio=%d",
+	fmt.Fprintf(&b, "[homekit] stream %s %s, after %s, service %d (%s), video=%d audio=%d",
 		id, reason, round(end.Length), end.Service, end.Statuses, end.Video, end.Audio)
 	if end.FirstVideo < 0 {
 		b.WriteString(", no video packet")
@@ -33,7 +37,43 @@ func streamEndLine(id string, end homekit.StreamEnd) string {
 	if end.Drops.OtherType > 0 {
 		fmt.Fprintf(&b, " (last %d)", end.Drops.LastOtherType)
 	}
+	for i, u := range end.Unknown {
+		if i == 0 {
+			b.WriteString(", unknown ssrc seen: ")
+		} else {
+			b.WriteString("; ")
+		}
+		b.WriteString(unknownText(u))
+	}
 	return b.String()
+}
+
+// unknownText: "aa6ca055 rtp pt 110 x13000 from <addr> (first 18:20:01Z, last 18:56:00Z)", times in UTC.
+func unknownText(u srtp.UnknownSSRC) string {
+	kind := fmt.Sprintf("rtp pt %d x%d", u.PayloadType&0x7f, u.RTP)
+	if u.RTP == 0 {
+		kind = fmt.Sprintf("rtcp type %d x%d", u.PayloadType, u.RTCP)
+	} else if u.RTCP > 0 {
+		kind += fmt.Sprintf(" rtcp x%d", u.RTCP)
+	}
+	return fmt.Sprintf("%08x %s from %s (first %s, last %s)", u.SSRC, kind, u.From,
+		u.First.UTC().Format("15:04:05Z"), u.Last.UTC().Format("15:04:05Z"))
+}
+
+// setStats reads #stats=<seconds>: a line of counters while the stream runs.
+func setStats(client *homekit.Client, id, s string) {
+	if s == "" {
+		return
+	}
+	n, err := parseSeconds(s)
+	if err != nil || n < time.Minute || n > time.Hour {
+		log.Warn().Msgf("[homekit] stats outside %s..%s: off", time.Minute, time.Hour)
+		return
+	}
+	client.StatsEvery = n
+	client.OnStats = func(stats homekit.StreamEnd) {
+		log.Info().Msg(streamEndLine(id, stats))
+	}
 }
 
 func round(d time.Duration) time.Duration {
@@ -61,8 +101,8 @@ func parseSeconds(s string) (time.Duration, error) {
 	if _, err := fmt.Sscan(s, &n); err != nil || fmt.Sprint(n) != s {
 		return 0, fmt.Errorf("not a number of seconds")
 	}
-	if n < 0 || n > int64(homekit.TimeoutMax/time.Second) {
-		return homekit.TimeoutMax + time.Second, nil
+	if n < 0 || n > int64(time.Hour/time.Second) {
+		return time.Hour + time.Second, nil
 	}
 	return time.Duration(n) * time.Second, nil
 }

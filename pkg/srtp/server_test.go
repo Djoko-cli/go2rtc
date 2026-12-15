@@ -79,3 +79,47 @@ func TestSessionKeepsTheRemoteSenderReport(t *testing.T) {
 	require.Equal(t, uint32(250), session.SentPackets.Load(), "the last report")
 	require.Equal(t, uint32(300000), session.SentOctets.Load())
 }
+
+func TestServerKeepsATableOfUnknownSSRCs(t *testing.T) {
+	server := NewServer("127.0.0.1:0")
+	session := &Session{Local: newTestEndpoint(0, 1), Remote: newTestEndpoint(9, 0x0000abcd)}
+	server.AddSession(session)
+	defer server.DelSession(session)
+
+	conn, err := net.Dial("udp", server.conn.LocalAddr().String())
+	require.NoError(t, err)
+	defer conn.Close()
+
+	start := time.Now()
+	rtcpBytes := func(ssrc uint32) []byte {
+		b := make([]byte, 28)
+		b[0], b[1] = 0x80, 200 // sender report
+		binary.BigEndian.PutUint32(b[4:], ssrc)
+		return b
+	}
+	for i := 0; i < 3; i++ {
+		_, _ = conn.Write(rtpBytes(0x80|110, 0xaa6ca055)) // audio with the marker bit
+	}
+	_, _ = conn.Write(rtcpBytes(0xaa6ca055))
+	_, _ = conn.Write(rtcpBytes(0x00000002))
+
+	require.Eventually(t, func() bool { return server.Drops().UnknownSSRC == 5 }, time.Second, 5*time.Millisecond)
+
+	list := server.UnknownSince(start)
+	require.Len(t, list, 2)
+	require.Equal(t, uint32(0xaa6ca055), list[0].SSRC, "the most packets first")
+	require.Equal(t, int64(3), list[0].RTP)
+	require.Equal(t, int64(1), list[0].RTCP)
+	require.Equal(t, conn.LocalAddr().String(), list[0].From)
+	require.False(t, list[0].Last.Before(list[0].First))
+	require.Equal(t, uint32(2), list[1].SSRC)
+	require.Equal(t, byte(200), list[1].PayloadType)
+
+	require.Empty(t, server.UnknownSince(time.Now().Add(time.Hour)), "only the SSRCs seen since the time asked")
+
+	for i := 0; i < maxUnknown+10; i++ {
+		_, _ = conn.Write(rtpBytes(99, uint32(0x10000+i)))
+	}
+	require.Eventually(t, func() bool { return server.Drops().UnknownSSRC == int64(5+maxUnknown+10) }, time.Second, 5*time.Millisecond)
+	require.Len(t, server.UnknownSince(start), maxUnknown, "the table is bounded, the drops are still counted")
+}

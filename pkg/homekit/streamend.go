@@ -38,7 +38,15 @@ type StreamEnd struct {
 	// in the last one (cumulative since the camera started the RTP stream)
 	VideoReports, AudioReports int64
 	VideoSent, AudioSent       uint32
+
+	Running bool // a periodic report of a running stream, not its end
+
+	// Unknown: SSRCs no session expected, seen during the stream, the most packets first,
+	// at most maxUnknownReported (the table is for the whole server: all cameras)
+	Unknown []srtp.UnknownSSRC
 }
+
+const maxUnknownReported = 3
 
 // reports fills the sender reports of the camera.
 func (e *StreamEnd) reports(video, audio *srtp.Session) {
