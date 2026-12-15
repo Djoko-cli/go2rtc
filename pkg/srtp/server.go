@@ -5,6 +5,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 type Server struct {
@@ -12,6 +13,30 @@ type Server struct {
 	conn     net.PacketConn
 	sessions map[uint32]*Session
 	mu       sync.Mutex
+
+	// packets dropped before any session, for the whole server (all cameras)
+	unknownSSRC     atomic.Int64  // RTP or RTCP with an SSRC of no session
+	lastUnknownSSRC atomic.Uint32 // the SSRC of the last one
+	otherType       atomic.Int64  // neither RTP with payload type 99 or 110, nor RTCP
+	lastOtherType   atomic.Uint32 // the second byte of the last one
+}
+
+// Drops counts the packets the server dropped before any session.
+type Drops struct {
+	UnknownSSRC     int64
+	LastUnknownSSRC uint32
+	OtherType       int64
+	LastOtherType   byte
+}
+
+// Drops returns the packets dropped so far, for the whole server.
+func (s *Server) Drops() Drops {
+	return Drops{
+		UnknownSSRC:     s.unknownSSRC.Load(),
+		LastUnknownSSRC: s.lastUnknownSSRC.Load(),
+		OtherType:       s.otherType.Load(),
+		LastOtherType:   byte(s.lastOtherType.Load()),
+	}
 }
 
 func NewServer(address string) *Server {
@@ -82,6 +107,10 @@ func (s *Server) handle() error {
 		if err != nil {
 			return err
 		}
+		if n < 12 {
+			s.dropOther(n, b)
+			continue
+		}
 
 		// Multiplexing RTP Data and Control Packets on a Single Port
 		// https://datatracker.ietf.org/doc/html/rfc5761
@@ -92,6 +121,8 @@ func (s *Server) handle() error {
 			ssrc := binary.BigEndian.Uint32(b[8:])
 			if session := s.GetSession(ssrc); session != nil {
 				session.ReadRTP(b[:n])
+			} else {
+				s.dropSSRC(ssrc)
 			}
 
 		case 200, 201, 202, 203, 204, 205, 206, 207:
@@ -99,7 +130,24 @@ func (s *Server) handle() error {
 			ssrc := binary.BigEndian.Uint32(b[4:])
 			if session := s.GetSession(ssrc); session != nil {
 				session.ReadRTCP(b[:n])
+			} else {
+				s.dropSSRC(ssrc)
 			}
+
+		default:
+			s.dropOther(n, b)
 		}
+	}
+}
+
+func (s *Server) dropSSRC(ssrc uint32) {
+	s.unknownSSRC.Add(1)
+	s.lastUnknownSSRC.Store(ssrc)
+}
+
+func (s *Server) dropOther(n int, b []byte) {
+	s.otherType.Add(1)
+	if n > 1 {
+		s.lastOtherType.Store(uint32(b[1]))
 	}
 }

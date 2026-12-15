@@ -44,6 +44,9 @@ type Client struct {
 	MaxHeight int `json:"-"`
 	Bitrate   int `json:"-"` // in bits/s
 
+	Timeout time.Duration       `json:"-"` // wait for a packet before the stream ends, 0: core.ConnDeadline
+	OnEnd   func(end StreamEnd) `json:"-"` // each end of a started stream
+
 	// motion: subscription to the camera Motion Detected notifications
 	Motion   bool                               `json:"-"` // subscribe when the stream starts
 	OnMotion func(state MotionState, err error) `json:"-"` // every change, then MotionUnknown
@@ -227,16 +230,20 @@ func (c *Client) Start() error {
 		c.audioSession.RTCPInterval = toDuration(params[0].RTCPInterval)
 	}
 
+	timeout := c.timeout()
+	stats := newStreamStats(time.Now())
+	drops := c.srtp.Drops()
+
 	c.srtp.AddSession(c.videoSession)
 	c.srtp.AddSession(c.audioSession)
 
 	c.startBackchannel(audioCodec)
 
-	deadline := time.NewTimer(core.ConnDeadline)
+	deadline := time.NewTimer(timeout)
 
 	if videoTrack != nil {
 		c.videoSession.OnReadRTP = func(packet *rtp.Packet) {
-			deadline.Reset(core.ConnDeadline)
+			deadline.Reset(timeout)
 			videoTrack.WriteRTP(packet)
 			c.Recv += len(packet.Payload)
 		}
@@ -249,14 +256,14 @@ func (c *Client) Start() error {
 		}
 	} else if audioTrack != nil {
 		c.audioSession.OnReadRTP = func(packet *rtp.Packet) {
-			deadline.Reset(core.ConnDeadline)
+			deadline.Reset(timeout)
 			audioTrack.WriteRTP(packet)
 			c.Recv += len(packet.Payload)
 		}
 	} else {
 		// two-way audio only: the camera video keeps the stream alive
 		c.videoSession.OnReadRTP = func(packet *rtp.Packet) {
-			deadline.Reset(core.ConnDeadline)
+			deadline.Reset(timeout)
 		}
 	}
 
@@ -268,11 +275,37 @@ func (c *Client) Start() error {
 		}
 	}
 
+	// count the packets as they arrive, before the timekeepers can drop some
+	if handler := c.videoSession.OnReadRTP; handler != nil {
+		c.videoSession.OnReadRTP = func(packet *rtp.Packet) {
+			stats.onVideo(time.Now())
+			handler(packet)
+		}
+	}
+	if handler := c.audioSession.OnReadRTP; handler != nil {
+		c.audioSession.OnReadRTP = func(packet *rtp.Packet) {
+			stats.onAudio()
+			handler(packet)
+		}
+	}
+
 	if c.Motion || c.Doorbell || c.KeepAlive > 0 {
 		go c.background()
 	}
 
 	<-deadline.C
+
+	if c.OnEnd != nil {
+		stopped := false
+		select {
+		case <-c.done():
+			stopped = true
+		default:
+		}
+		c.OnEnd(stats.end(time.Now(), stopped, timeout, drops, c.srtp.Drops(),
+			c.videoSession.ReceivedRTCP.Load()+c.audioSession.ReceivedRTCP.Load(),
+			c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load()))
+	}
 
 	return nil
 }

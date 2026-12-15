@@ -3,6 +3,7 @@ package srtp
 import (
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -26,6 +27,9 @@ type Session struct {
 
 	senderRTCP rtcp.SenderReport
 	senderTime time.Time
+
+	RejectedRTP  atomic.Int64 // RTP packets of this session that failed to decrypt or to parse
+	ReceivedRTCP atomic.Int64 // RTCP packets of this session decrypted
 
 	// protects the local SRTP context (pion Context has no concurrency protection),
 	// used by WriteRTP (sender goroutine) and WriteRTCP (server goroutine, receiver reports)
@@ -143,10 +147,12 @@ func (s *Session) ReadRTP(b []byte) {
 
 	b, err := s.Remote.srtp.DecryptRTP(nil, b, &packet.Header)
 	if err != nil {
+		s.RejectedRTP.Add(1)
 		return
 	}
 
 	if err = packet.Unmarshal(b); err != nil {
+		s.RejectedRTP.Add(1)
 		return
 	}
 
@@ -161,6 +167,7 @@ func (s *Session) ReadRTCP(b []byte) {
 	if err != nil {
 		return
 	}
+	s.ReceivedRTCP.Add(1)
 
 	//packets, err := rtcp.Unmarshal(b)
 	//if err != nil {

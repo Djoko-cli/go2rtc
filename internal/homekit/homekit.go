@@ -149,11 +149,24 @@ func streamHandler(rawURL string) (core.Producer, error) {
 func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 	client.Backchannel = true
 
+	// each end of a started stream: why, and what the camera sent until then
+	{
+		id := deviceID(rawURL)
+		client.OnEnd = func(end homekit.StreamEnd) {
+			if end.Stopped {
+				log.Debug().Msg(streamEndLine(id, end))
+			} else {
+				log.Info().Msg(streamEndLine(id, end))
+			}
+		}
+	}
+
 	if rawQuery == "" {
 		return
 	}
 
 	query := streams.ParseQuery(rawQuery)
+	setTimeout(client, query.Get("timeout"))
 	client.MaxWidth = core.Atoi(query.Get("maxwidth"))
 	client.MaxHeight = core.Atoi(query.Get("maxheight"))
 	client.Bitrate = parseBitrate(query.Get("bitrate"))
