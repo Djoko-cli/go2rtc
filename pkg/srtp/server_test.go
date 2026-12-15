@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/rtcp"
+	"github.com/pion/srtp/v3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,4 +51,31 @@ func TestServerCountsDroppedPackets(t *testing.T) {
 	require.Equal(t, uint32(0x22222222), d.LastUnknownSSRC)
 	require.Equal(t, byte(97), d.LastOtherType)
 	require.Zero(t, session.ReceivedRTCP.Load())
+}
+
+// The sender reports of the camera say how many packets it sent: they are kept, so a
+// camera that sends video the network loses can be told apart from one that sends none.
+func TestSessionKeepsTheRemoteSenderReport(t *testing.T) {
+	session := &Session{Local: newTestEndpoint(0, 1), Remote: newTestEndpoint(9, 0x0000abcd)}
+	require.NoError(t, session.init())
+
+	// the camera side: the same keys as the remote endpoint
+	camera, err := srtp.CreateContext(session.Remote.MasterKey, session.Remote.MasterSalt, profile(session.Remote.MasterKey))
+	require.NoError(t, err)
+
+	send := func(p rtcp.Packet) {
+		b, err := p.Marshal()
+		require.NoError(t, err)
+		enc, err := camera.EncryptRTCP(nil, b, nil)
+		require.NoError(t, err)
+		session.ReadRTCP(enc)
+	}
+	send(&rtcp.SenderReport{SSRC: 0x0000abcd, PacketCount: 100, OctetCount: 120000})
+	send(&rtcp.ReceiverReport{SSRC: 0x0000abcd}) // not a sender report
+	send(&rtcp.SenderReport{SSRC: 0x0000abcd, PacketCount: 250, OctetCount: 300000})
+
+	require.Equal(t, int64(3), session.ReceivedRTCP.Load())
+	require.Equal(t, int64(2), session.SenderReports.Load())
+	require.Equal(t, uint32(250), session.SentPackets.Load(), "the last report")
+	require.Equal(t, uint32(300000), session.SentOctets.Load())
 }

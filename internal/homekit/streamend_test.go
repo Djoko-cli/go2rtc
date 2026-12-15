@@ -39,10 +39,12 @@ func TestStreamEndLine(t *testing.T) {
 		Timeout: 5 * time.Second, Length: 12345 * time.Millisecond,
 		Video: 300, Audio: 120, FirstVideo: 1200 * time.Millisecond, LastVideo: 5001 * time.Millisecond,
 		RTCP: 7, Rejected: 2, Service: 26, Statuses: "26:in-use 27:available",
+		VideoReports: 3, VideoSent: 4321, AudioReports: 2, AudioSent: 99,
 		Drops: srtp.Drops{UnknownSSRC: 3, LastUnknownSSRC: 0xabcd, OtherType: 0, LastOtherType: 0},
 	})
 	require.Equal(t, "[homekit] stream 02:00:00:00:00:22 ended: no packet for 5s, after 12.345s, service 26 (26:in-use 27:available), video=300 audio=120, "+
 		"first video after 1.2s, last video 5.001s before the end, rtcp=7, rejected rtp=2, "+
+		"camera sender reports: video 3 (sent 4321), audio 2 (sent 99), "+
 		"srtp server drops: unknown ssrc=3 (last 0000abcd), other type=0", line)
 
 	line = streamEndLine("x", homekit.StreamEnd{Stopped: true, FirstVideo: -1, LastVideo: -1, Drops: srtp.Drops{OtherType: 1, LastOtherType: 96}})

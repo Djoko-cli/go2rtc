@@ -33,6 +33,17 @@ type StreamEnd struct {
 
 	Service  uint64 // iid of the streaming service in use
 	Statuses string // streaming status of every streaming service at the setup, "<iid>:<status> …"
+
+	// sender reports of the camera, by session: how many, and the packets it says it sent
+	// in the last one (cumulative since the camera started the RTP stream)
+	VideoReports, AudioReports int64
+	VideoSent, AudioSent       uint32
+}
+
+// reports fills the sender reports of the camera.
+func (e *StreamEnd) reports(video, audio *srtp.Session) {
+	e.VideoReports, e.VideoSent = video.SenderReports.Load(), video.SentPackets.Load()
+	e.AudioReports, e.AudioSent = audio.SenderReports.Load(), audio.SentPackets.Load()
 }
 
 // endStreamWait bounds the end command: a camera that does not answer must not hold the stop.

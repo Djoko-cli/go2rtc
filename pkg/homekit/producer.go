@@ -320,6 +320,7 @@ func (c *Client) Start() error {
 			c.videoSession.ReceivedRTCP.Load()+c.audioSession.ReceivedRTCP.Load(),
 			c.videoSession.RejectedRTP.Load()+c.audioSession.RejectedRTP.Load())
 		end.Service, end.Statuses = stream.ServiceIID(), stream.Statuses
+		end.reports(c.videoSession, c.audioSession)
 		c.OnEnd(end)
 	}
 

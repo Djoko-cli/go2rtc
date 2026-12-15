@@ -23,6 +23,8 @@ func streamEndLine(id string, end homekit.StreamEnd) string {
 		fmt.Fprintf(&b, ", first video after %s, last video %s before the end", round(end.FirstVideo), round(end.LastVideo))
 	}
 	fmt.Fprintf(&b, ", rtcp=%d, rejected rtp=%d", end.RTCP, end.Rejected)
+	fmt.Fprintf(&b, ", camera sender reports: video %d (sent %d), audio %d (sent %d)",
+		end.VideoReports, end.VideoSent, end.AudioReports, end.AudioSent)
 	fmt.Fprintf(&b, ", srtp server drops: unknown ssrc=%d", end.Drops.UnknownSSRC)
 	if end.Drops.UnknownSSRC > 0 {
 		fmt.Fprintf(&b, " (last %08x)", end.Drops.LastUnknownSSRC)

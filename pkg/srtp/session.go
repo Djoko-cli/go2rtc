@@ -31,6 +31,11 @@ type Session struct {
 	RejectedRTP  atomic.Int64 // RTP packets of this session that failed to decrypt or to parse
 	ReceivedRTCP atomic.Int64 // RTCP packets of this session decrypted
 
+	// sender reports of the remote side: how many, and the packets and bytes it says it sent
+	SenderReports atomic.Int64
+	SentPackets   atomic.Uint32
+	SentOctets    atomic.Uint32
+
 	// protects the local SRTP context (pion Context has no concurrency protection),
 	// used by WriteRTP (sender goroutine) and WriteRTCP (server goroutine, receiver reports)
 	mu sync.Mutex
@@ -169,16 +174,18 @@ func (s *Session) ReadRTCP(b []byte) {
 	}
 	s.ReceivedRTCP.Add(1)
 
-	//packets, err := rtcp.Unmarshal(b)
-	//if err != nil {
-	//	return
-	//}
-	//if report, ok := packets[0].(*rtcp.SenderReport); ok {
-	//	log.Printf("[srtp] rtcp type=%d report=%v", header.Type, report)
-	//}
-
 	if header.Type != rtcp.TypeSenderReport {
 		return
+	}
+
+	// what the remote side says it sent: a camera that sends video the network loses
+	// tells apart from a camera that sends nothing
+	if packets, err := rtcp.Unmarshal(b); err == nil && len(packets) > 0 {
+		if report, ok := packets[0].(*rtcp.SenderReport); ok {
+			s.SenderReports.Add(1)
+			s.SentPackets.Store(report.PacketCount)
+			s.SentOctets.Store(report.OctetCount)
+		}
 	}
 
 	receiverRTCP := rtcp.ReceiverReport{SSRC: s.Local.SSRC}
