@@ -144,3 +144,81 @@ func TestTimekeeperLegacy(t *testing.T) {
 	handler(&rtp.Packet{Payload: []byte{1}})
 	require.Equal(t, []uint32{480}, got) // unchanged behavior for non-Opus codecs
 }
+
+// AAC-ELD of a HomeKit camera: 480 samples per packet, 30 ms at 16 kHz.
+var eld = []byte{0x00, 0x10, 0x01, 0x20, 0xAA}
+
+func TestTimekeeperELDRealtime(t *testing.T) {
+	clock := newTestClock()
+
+	var got []uint32
+	handler := timekeeperELD(collect(&got), 16000, clock.now)
+
+	for i := 0; i < 40; i++ {
+		handler(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(i)}, Payload: eld})
+		clock.add(30 * time.Millisecond)
+	}
+
+	require.Len(t, got, 40)
+	for i, ts := range got {
+		require.Equal(t, uint32(i*480), ts) // 30 ms @ 16 kHz
+	}
+}
+
+// A camera that stops its audio during silence (the Aqara G4: from about 33 down to 3 packets/s)
+// must not leave the audio behind real time: the next packet jumps over the pause.
+func TestTimekeeperELDPauseKeepsRealTime(t *testing.T) {
+	clock := newTestClock()
+
+	var got []uint32
+	handler := timekeeperELD(collect(&got), 16000, clock.now)
+
+	seq := uint16(0)
+	send := func() {
+		handler(&rtp.Packet{Header: rtp.Header{SequenceNumber: seq}, Payload: eld})
+		seq++
+		clock.add(30 * time.Millisecond)
+	}
+	for i := 0; i < 10; i++ {
+		send()
+	}
+	clock.add(5 * time.Second) // silence: the camera sends nothing, sequence numbers continue
+	send()
+
+	require.Len(t, got, 11)
+	// 10 packets (300 ms) + 5 s of pause, at 16 kHz
+	require.Equal(t, uint32((300+5000)*16), got[10], "the timestamps jump over the pause")
+}
+
+func TestTimekeeperELDOtherClockRate(t *testing.T) {
+	clock := newTestClock()
+
+	var got []uint32
+	handler := timekeeperELD(collect(&got), 24000, clock.now)
+	for i := 0; i < 3; i++ {
+		handler(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(i)}, Payload: eld})
+		clock.add(20 * time.Millisecond) // 480 samples @ 24 kHz
+	}
+	require.Equal(t, []uint32{0, 480, 960}, got)
+}
+
+func TestAudioTimekeeperFollowsTheCodec(t *testing.T) {
+	pause := func(codec *core.Codec) []uint32 {
+		clock := newTestClock()
+		var got []uint32
+		handler := audioTimekeeper(collect(&got), codec, clock.now)
+		handler(&rtp.Packet{Header: rtp.Header{SequenceNumber: 0}, Payload: eld})
+		clock.add(30 * time.Millisecond)
+		clock.add(2 * time.Second)
+		handler(&rtp.Packet{Header: rtp.Header{SequenceNumber: 1}, Payload: eld})
+		return got
+	}
+
+	require.Equal(t, []uint32{0, (30 + 2000) * 16}, pause(&core.Codec{Name: core.CodecELD, ClockRate: 16000}),
+		"AAC-ELD: the pause moves the timestamps to real time")
+	opus := pause(&core.Codec{Name: core.CodecOpus, ClockRate: 16000})
+	require.Len(t, opus, 2)
+	require.Greater(t, opus[1], uint32(2000*16), "Opus: real time too")
+	require.Equal(t, []uint32{480}, pause(&core.Codec{Name: core.CodecELD})[:1], "unknown clock rate: legacy timekeeper")
+	require.Equal(t, []uint32{480}, pause(nil)[:1], "no track: legacy timekeeper")
+}

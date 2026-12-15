@@ -285,11 +285,11 @@ func (c *Client) Start() error {
 	}
 
 	if c.audioSession.OnReadRTP != nil {
-		if audioTrack != nil && audioTrack.Codec.Name == core.CodecOpus && audioTrack.Codec.ClockRate != 0 {
-			c.audioSession.OnReadRTP = timekeeperOpus(c.audioSession.OnReadRTP, audioTrack.Codec.ClockRate, time.Now)
-		} else {
-			c.audioSession.OnReadRTP = timekeeper(c.audioSession.OnReadRTP)
+		var codec *core.Codec
+		if audioTrack != nil {
+			codec = audioTrack.Codec
 		}
+		c.audioSession.OnReadRTP = audioTimekeeper(c.audioSession.OnReadRTP, codec, time.Now)
 	}
 
 	// count the packets as they arrive, before the timekeepers can drop some
@@ -542,10 +542,45 @@ const (
 	timekeeperMaxLost = 50
 )
 
+// audioTimekeeper picks the timekeeper of the camera audio: by packet duration for Opus
+// and AAC-ELD with a known clock rate, the legacy one otherwise.
+func audioTimekeeper(handler core.HandlerFunc, codec *core.Codec, now func() time.Time) core.HandlerFunc {
+	if codec != nil && codec.ClockRate != 0 {
+		switch codec.Name {
+		case core.CodecOpus:
+			return timekeeperOpus(handler, codec.ClockRate, now)
+		case core.CodecELD:
+			return timekeeperELD(handler, codec.ClockRate, now)
+		}
+	}
+	return timekeeper(handler)
+}
+
 // timekeeperOpus rewrites the timestamps of the camera Opus audio and drops overflow packets.
 // Unlike timekeeper (fixed 480 samples @ 16 kHz per packet), the duration of each packet
 // comes from its TOC (RFC 6716), lost packets are counted and timestamps use the track clock rate.
 func timekeeperOpus(handler core.HandlerFunc, clockRate uint32, now func() time.Time) core.HandlerFunc {
+	return timekeeperFrames(handler, clockRate, opusDuration, audioRTPTime*time.Millisecond, now)
+}
+
+// eldFrameSamples: an AAC-ELD frame of a HomeKit camera, one per packet (as timekeeper assumes)
+const eldFrameSamples = 480
+
+// timekeeperELD rewrites the timestamps of the camera AAC-ELD audio like timekeeperOpus,
+// one frame of 480 samples per packet. Unlike timekeeper, a pause of the camera audio
+// (a camera that stops sending during silence, as the Aqara G4) moves the timestamps to
+// real time: otherwise the audio falls further behind the video at each pause, until the
+// players drop it.
+func timekeeperELD(handler core.HandlerFunc, clockRate uint32, now func() time.Time) core.HandlerFunc {
+	frame := time.Duration(eldFrameSamples) * time.Second / time.Duration(clockRate)
+	return timekeeperFrames(handler, clockRate, func([]byte) time.Duration { return frame }, frame, now)
+}
+
+// timekeeperFrames rewrites the audio timestamps from the duration of each packet: lost
+// packets (sequence gap) and pauses longer than timekeeperMaxBehind keep real time, a burst
+// more than timekeeperMaxAhead ahead of real time is dropped. duration returns 0 for an
+// invalid packet, which then counts as fallback.
+func timekeeperFrames(handler core.HandlerFunc, clockRate uint32, duration func([]byte) time.Duration, fallback time.Duration, now func() time.Time) core.HandlerFunc {
 	rate := uint64(clockRate)
 
 	var start time.Time
@@ -558,9 +593,9 @@ func timekeeperOpus(handler core.HandlerFunc, clockRate uint32, now func() time.
 			return
 		}
 
-		dur := opusDuration(packet.Payload)
+		dur := duration(packet.Payload)
 		if dur == 0 {
-			dur = audioRTPTime * time.Millisecond // invalid TOC: requested packet time
+			dur = fallback // invalid packet: requested packet time
 		}
 
 		t := now()
