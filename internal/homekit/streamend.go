@@ -16,6 +16,8 @@ func streamEndLine(id string, end homekit.StreamEnd) string {
 	switch {
 	case end.Running:
 		reason = "running"
+	case end.AudioSilent > 0:
+		reason = "ended: no camera audio for " + end.AudioSilent.String() + ", restarting"
 	case !end.Stopped:
 		reason = "ended: no packet for " + end.Timeout.String()
 	}
@@ -78,6 +80,20 @@ func setStats(client *homekit.Client, id, s string) {
 
 func round(d time.Duration) time.Duration {
 	return d.Round(time.Millisecond)
+}
+
+// setAudioWatch reads #audiowatch=<seconds>: a stream whose camera audio has not moved for
+// this long ends, and a new one starts. Outside 1 min..1 h, off.
+func setAudioWatch(client *homekit.Client, s string) {
+	if s == "" {
+		return
+	}
+	n, err := parseSeconds(s)
+	if err != nil || n < time.Minute || n > time.Hour {
+		log.Warn().Msgf("[homekit] audiowatch outside %s..%s: off", time.Minute, time.Hour)
+		return
+	}
+	client.AudioWatch = n
 }
 
 // setTimeout reads #timeout=<seconds>: the wait for a packet before the stream ends.

@@ -98,3 +98,23 @@ func TestStreamRunningLineWithUnknownSSRCs(t *testing.T) {
 	require.Contains(t, line, ", unknown ssrc seen: aa6ca055 rtp pt 110 x13000 rtcp x12 from 192.0.2.20:51000 (first 18:20:01Z, last 19:20:01Z); "+
 		"00000002 rtcp type 200 x4 from 192.0.2.21:52000 (first 18:20:01Z, last 18:20:01Z)")
 }
+
+func TestStreamOptionsWireAudioWatch(t *testing.T) {
+	const id = "02:00:00:00:00:25"
+	on := &homekit.Client{}
+	setOptions(on, testSource(id), "doorbell=1#timeout=30#audiowatch=300")
+	require.Equal(t, 5*time.Minute, on.AudioWatch)
+	require.Equal(t, 30*time.Second, on.Timeout, "other options still read")
+
+	for _, q := range []string{"", "audiowatch=0", "audiowatch=59", "audiowatch=3601", "audiowatch=abc", "audiowatch=5m"} {
+		off := &homekit.Client{}
+		setOptions(off, testSource(id), q)
+		require.Zero(t, off.AudioWatch, q)
+	}
+}
+
+func TestStreamEndLineAudioSilent(t *testing.T) {
+	line := streamEndLine("x", homekit.StreamEnd{AudioSilent: 5 * time.Minute, Timeout: 30 * time.Second, FirstVideo: time.Second})
+	require.Contains(t, line, "ended: no camera audio for 5m0s, restarting")
+	require.NotContains(t, line, "no packet for")
+}

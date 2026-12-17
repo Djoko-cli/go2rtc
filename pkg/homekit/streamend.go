@@ -41,6 +41,8 @@ type StreamEnd struct {
 
 	Running bool // a periodic report of a running stream, not its end
 
+	AudioSilent time.Duration // the stream was ended by AudioWatch: no camera audio for this long
+
 	// Unknown: SSRCs no session expected, seen during the stream, the most packets first,
 	// at most maxUnknownReported (the table is for the whole server: all cameras)
 	Unknown []srtp.UnknownSSRC

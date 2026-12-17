@@ -49,8 +49,11 @@ type Client struct {
 	MaxHeight int `json:"-"`
 	Bitrate   int `json:"-"` // in bits/s
 
-	Timeout time.Duration       `json:"-"` // wait for a packet before the stream ends, 0: core.ConnDeadline
-	OnEnd   func(end StreamEnd) `json:"-"` // each end of a started stream
+	Timeout time.Duration `json:"-"` // wait for a packet before the stream ends, 0: core.ConnDeadline
+	// AudioWatch: end the stream when the camera audio (packets and sender reports) has not moved
+	// for this long while the stream runs, so that a new stream brings it back; 0: off
+	AudioWatch time.Duration       `json:"-"`
+	OnEnd      func(end StreamEnd) `json:"-"` // each end of a started stream
 
 	StatsEvery time.Duration         `json:"-"` // period of OnStats while the stream runs, 0: off
 	OnStats    func(stats StreamEnd) `json:"-"` // the counters of the running stream, Running set
@@ -331,6 +334,18 @@ func (c *Client) Start() error {
 		defer ticker.Stop()
 		tick = ticker.C
 	}
+	// the camera audio, if it was negotiated: a stream whose audio stopped for good ends,
+	// and the producer reconnects with a new stream
+	var watch *audioWatch
+	var watchTick <-chan time.Time
+	if c.AudioWatch > 0 && audioSent != nil {
+		watch = newAudioWatch(c.AudioWatch, time.Now())
+		ticker := time.NewTicker(audioWatchPeriod(c.AudioWatch))
+		defer ticker.Stop()
+		watchTick = ticker.C
+	}
+
+	var silent bool
 	for running := true; running; {
 		select {
 		case <-deadline.C:
@@ -339,7 +354,15 @@ func (c *Client) Start() error {
 			report := c.streamReport(stats, stream, timeout, drops, false)
 			report.Running = true
 			c.OnStats(report)
+		case now := <-watchTick:
+			if watch.silent(now, stats.audio.Load(), c.audioSession.SenderReports.Load()) {
+				silent, running = true, false
+			}
 		}
+	}
+
+	if silent {
+		c.endStream() // the camera frees the stream session before the new one
 	}
 
 	if c.OnEnd != nil {
@@ -349,7 +372,11 @@ func (c *Client) Start() error {
 			stopped = true
 		default:
 		}
-		c.OnEnd(c.streamReport(stats, stream, timeout, drops, stopped))
+		end := c.streamReport(stats, stream, timeout, drops, stopped)
+		if silent {
+			end.AudioSilent = c.AudioWatch
+		}
+		c.OnEnd(end)
 	}
 
 	return nil
