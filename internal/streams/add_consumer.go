@@ -3,6 +3,7 @@ package streams
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 )
@@ -33,7 +34,12 @@ func (s *Stream) AddConsumer(cons core.Consumer) (err error) {
 				continue
 			}
 
-			if err = prod.Dial(); err != nil {
+			dialStart := time.Now()
+			err = prod.Dial()
+			if line := dialLine(prod.url, time.Since(dialStart), err); line != "" {
+				log.Info().Msg(line)
+			}
+			if err != nil {
 				log.Trace().Err(err).Msgf("[streams] dial cons=%d prod=%d", consN, prodN)
 				prodErrors[prodN] = err
 				continue
