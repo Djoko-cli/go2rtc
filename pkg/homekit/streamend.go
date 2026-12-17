@@ -50,6 +50,15 @@ type StreamEnd struct {
 
 const maxUnknownReported = 3
 
+// StreamStart describes a stream the camera agreed to send (Start, after the setup)
+type StreamStart struct {
+	Service       uint64      // iid of the streaming service in use
+	Statuses      string      // streaming status of every streaming service at the setup
+	Width, Height uint16      // video resolution requested
+	Audio         *core.Codec // audio the camera sends, nil: none
+	AudioReader   bool        // a reader of the audio was there at the start
+}
+
 // reports fills the sender reports of the camera.
 func (e *StreamEnd) reports(video, audio *srtp.Session) {
 	e.VideoReports, e.VideoSent = video.SenderReports.Load(), video.SentPackets.Load()

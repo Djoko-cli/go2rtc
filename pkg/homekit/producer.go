@@ -55,6 +55,9 @@ type Client struct {
 	AudioWatch time.Duration       `json:"-"`
 	OnEnd      func(end StreamEnd) `json:"-"` // each end of a started stream
 
+	OnStart       func(start StreamStart) `json:"-"` // each stream the camera agreed to send
+	OnAudioReader func(codec *core.Codec) `json:"-"` // an audio reader joined a running stream
+
 	StatsEvery time.Duration         `json:"-"` // period of OnStats while the stream runs, 0: off
 	OnStats    func(stats StreamEnd) `json:"-"` // the counters of the running stream, Running set
 
@@ -264,6 +267,14 @@ func (c *Client) Start() error {
 	if params := audioCodec.RTPParams; len(params) > 0 {
 		c.audioSession.PayloadType = params[0].PayloadType
 		c.audioSession.RTCPInterval = toDuration(params[0].RTCPInterval)
+	}
+
+	if c.OnStart != nil {
+		start := StreamStart{Service: stream.ServiceIID(), Statuses: stream.Statuses, Audio: audioSent, AudioReader: audioTrack != nil}
+		if attrs := videoCodec.VideoAttrs; len(attrs) > 0 {
+			start.Width, start.Height = attrs[0].Width, attrs[0].Height
+		}
+		c.OnStart(start)
 	}
 
 	timeout := c.timeout()

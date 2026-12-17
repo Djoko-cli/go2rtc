@@ -97,7 +97,9 @@ func (c *Client) GetTrack(media *core.Media, codec *core.Codec) (*core.Receiver,
 	}
 
 	if media.Direction == core.DirectionRecvonly && codec.Kind() == core.KindAudio {
-		c.audio.attach(receiver)
+		if c.audio.attach(receiver) && c.OnAudioReader != nil {
+			c.OnAudioReader(receiver.Codec)
+		}
 	}
 	return receiver, nil
 }

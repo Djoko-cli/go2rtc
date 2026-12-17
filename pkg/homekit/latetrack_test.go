@@ -177,3 +177,21 @@ func TestClientLateAudioConcurrent(t *testing.T) {
 	}
 	require.Len(t, c.Receivers, 1)
 }
+
+func TestClientLateAudioReaderIsReported(t *testing.T) {
+	media := &core.Media{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{eld16k}}
+	var reported []string
+	c := &Client{OnAudioReader: func(codec *core.Codec) { reported = append(reported, codec.Name) }}
+
+	_, err := c.GetTrack(media, eld16k) // before the stream: Start picks it, nothing to report
+	require.NoError(t, err)
+	require.Empty(t, reported)
+
+	late := &Client{OnAudioReader: func(codec *core.Codec) { reported = append(reported, codec.Name) }}
+	late.audio.start(eld16k, nil)
+	_, err = late.GetTrack(media, eld16k)
+	require.NoError(t, err)
+	_, err = late.GetTrack(media, eld16k) // same receiver: reported once
+	require.NoError(t, err)
+	require.Equal(t, []string{core.CodecELD}, reported)
+}

@@ -165,6 +165,12 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 				log.Info().Msg(streamEndLine(id, end))
 			}
 		}
+		client.OnStart = func(start homekit.StreamStart) {
+			log.Info().Msg(streamStartLine(id, start))
+		}
+		client.OnAudioReader = func(codec *core.Codec) {
+			log.Info().Msg(audioReaderLine(id, codec))
+		}
 	}
 
 	if rawQuery == "" {

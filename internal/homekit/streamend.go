@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/homekit"
 	"github.com/AlexxIT/go2rtc/pkg/srtp"
 )
@@ -80,6 +81,25 @@ func setStats(client *homekit.Client, id, s string) {
 
 func round(d time.Duration) time.Duration {
 	return d.Round(time.Millisecond)
+}
+
+// streamStartLine: the stream the camera agreed to send, and whether its audio has a reader
+func streamStartLine(id string, start homekit.StreamStart) string {
+	audio := "none"
+	if start.Audio != nil {
+		audio = fmt.Sprintf("%s/%d", start.Audio.Name, start.Audio.ClockRate)
+	}
+	reader := "no"
+	if start.AudioReader {
+		reader = "yes"
+	}
+	return fmt.Sprintf("[homekit] stream %s started: service %d (%s), video %dx%d, audio %s, audio reader: %s",
+		id, start.Service, start.Statuses, start.Width, start.Height, audio, reader)
+}
+
+// audioReaderLine: an audio reader joined a running stream (opened by a video reader alone)
+func audioReaderLine(id string, codec *core.Codec) string {
+	return fmt.Sprintf("[homekit] stream %s: audio reader joined, %s/%d", id, codec.Name, codec.ClockRate)
 }
 
 // setAudioWatch reads #audiowatch=<seconds>: a stream whose camera audio has not moved for

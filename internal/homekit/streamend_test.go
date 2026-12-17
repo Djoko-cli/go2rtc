@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/homekit"
 	"github.com/AlexxIT/go2rtc/pkg/srtp"
 	"github.com/stretchr/testify/require"
@@ -117,4 +118,27 @@ func TestStreamEndLineAudioSilent(t *testing.T) {
 	line := streamEndLine("x", homekit.StreamEnd{AudioSilent: 5 * time.Minute, Timeout: 30 * time.Second, FirstVideo: time.Second})
 	require.Contains(t, line, "ended: no camera audio for 5m0s, restarting")
 	require.NotContains(t, line, "no packet for")
+}
+
+func TestStreamStartLine(t *testing.T) {
+	line := streamStartLine("02:00:00:00:00:27", homekit.StreamStart{
+		Service: 26, Statuses: "26:available 27:available", Width: 1280, Height: 720,
+		Audio: &core.Codec{Name: core.CodecELD, ClockRate: 16000}, AudioReader: false,
+	})
+	require.Equal(t, "[homekit] stream 02:00:00:00:00:27 started: service 26 (26:available 27:available), video 1280x720, audio ELD/16000, audio reader: no", line)
+
+	line = streamStartLine("x", homekit.StreamStart{Service: 9, AudioReader: true, Audio: &core.Codec{Name: core.CodecOpus, ClockRate: 24000}})
+	require.Contains(t, line, "audio OPUS/24000, audio reader: yes")
+	require.Contains(t, streamStartLine("x", homekit.StreamStart{}), "audio none")
+
+	require.Equal(t, "[homekit] stream x: audio reader joined, ELD/16000", audioReaderLine("x", &core.Codec{Name: core.CodecELD, ClockRate: 16000}))
+}
+
+func TestStreamOptionsWireStart(t *testing.T) {
+	client := &homekit.Client{}
+	setOptions(client, testSource("02:00:00:00:00:28"), "")
+	require.NotNil(t, client.OnStart, "the start of a stream is always logged")
+	require.NotNil(t, client.OnAudioReader)
+	client.OnStart(homekit.StreamStart{})
+	client.OnAudioReader(&core.Codec{Name: core.CodecELD})
 }
