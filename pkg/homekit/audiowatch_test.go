@@ -32,7 +32,9 @@ func TestAudioWatchPacketsOrReportsKeepItAlive(t *testing.T) {
 
 	w = newAudioWatch(5*time.Minute, t0)
 	require.False(t, w.silent(t0.Add(4*time.Minute), 7, 0), "packets alone")
-	require.True(t, w.silent(t0.Add(9*time.Minute), 7, 0))
+	require.False(t, w.silent(t0.Add(8*time.Minute), 9, 0), "new packets, no sender report")
+	require.False(t, w.silent(t0.Add(12*time.Minute), 9, 0))
+	require.True(t, w.silent(t0.Add(13*time.Minute), 9, 0))
 }
 
 func TestAudioWatchPeriod(t *testing.T) {
