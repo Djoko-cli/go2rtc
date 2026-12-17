@@ -61,6 +61,7 @@ type Client struct {
 	// EndSession: when the producer stops, ask the camera to end the stream session
 	// (Selected RTP Stream Configuration, command end) before closing the HAP connection
 	EndSession  bool         `json:"-"`
+	OnStop      func()       `json:"-"` // each Stop
 	closeStream func() error // the end command of the started stream, nil before; under hapMu
 
 	// hapMu serializes the requests on the HAP connection between the producer, the
@@ -493,6 +494,9 @@ func (c *Client) backchannelHandler(now func() time.Time) core.HandlerFunc {
 }
 
 func (c *Client) Stop() error {
+	if c.OnStop != nil {
+		c.OnStop()
+	}
 	c.stopBackground() // before the connection closes: the keep-alive ends quietly
 	c.txSession.Store(nil)
 

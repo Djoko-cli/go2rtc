@@ -123,3 +123,18 @@ func TestEndStreamWaitsForABackgroundRequest(t *testing.T) {
 	require.Equal(t, "request done", <-order)
 	require.Equal(t, "end", <-order, "the end command waits for the request in progress")
 }
+
+func TestEndStreamWithoutTheOptionAndOnStop(t *testing.T) {
+	ended, stops := 0, 0
+	c := &Client{Connection: core.Connection{}}
+	c.closeStream = func() error { ended++; return nil }
+	c.OnStop = func() { stops++ }
+
+	c.EndStream() // the exit of go2rtc: the camera frees the session, without #endsession
+	require.Equal(t, 1, ended)
+	c.EndStream()
+	require.Equal(t, 1, ended, "the end command is sent once")
+
+	require.NoError(t, c.Stop())
+	require.Equal(t, 1, stops)
+}

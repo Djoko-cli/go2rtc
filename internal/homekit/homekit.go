@@ -15,6 +15,7 @@ import (
 	"github.com/AlexxIT/go2rtc/pkg/hap/camera"
 	"github.com/AlexxIT/go2rtc/pkg/homekit"
 	"github.com/AlexxIT/go2rtc/pkg/mdns"
+	"github.com/AlexxIT/go2rtc/pkg/shell"
 	"github.com/rs/zerolog"
 )
 
@@ -34,6 +35,7 @@ func Init() {
 	log = app.GetLogger("homekit")
 
 	streams.HandleFunc("homekit", streamHandler)
+	shell.OnExit(live.endAll) // each camera ends its stream session when go2rtc exits
 
 	api.HandleFunc("api/homekit", apiHomekit)
 	api.HandleFunc("api/homekit/accessories", apiHomekitAccessories)
@@ -148,6 +150,10 @@ func streamHandler(rawURL string) (core.Producer, error) {
 // setOptions applies the #options of a homekit:// source to its producer.
 func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 	client.Backchannel = true
+
+	// its stream ends when go2rtc exits, until the producer stops
+	live.add(client, client.EndStream)
+	client.OnStop = func() { live.remove(client) }
 
 	// each end of a started stream: why, and what the camera sent until then
 	{

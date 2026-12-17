@@ -78,6 +78,12 @@ func (c *Client) endStream() {
 	}
 }
 
+// EndStream asks the camera to end the stream session now, once, waiting at most
+// endStreamWait: when go2rtc exits, whatever #endsession says.
+func (c *Client) EndStream() {
+	c.endStream()
+}
+
 // timeout is the wait for a packet before the stream ends.
 func (c *Client) timeout() time.Duration {
 	if c.Timeout > 0 {
