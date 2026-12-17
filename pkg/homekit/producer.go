@@ -32,6 +32,11 @@ type Client struct {
 
 	stream *camera.Stream
 
+	// audio: the camera audio of the started stream goes to the first audio reader, even one
+	// that arrives after Start (a stream opened by a video reader alone still gets its audio)
+	audio   lateTrack
+	trackMu sync.Mutex // c.Receivers between GetTrack and Start
+
 	// two-way audio: one sender for all consumers, audio session and its clock rate while started
 	backchannel   *core.Sender
 	backchannelMu sync.Mutex
@@ -209,11 +214,15 @@ func (c *Client) Start() error {
 	backchannel := c.backchannel != nil
 	c.backchannelMu.Unlock()
 
+	// the tracks are chosen once, under trackMu: a reader that asks for audio later gets it from c.audio
+	c.trackMu.Lock()
 	if c.Receivers == nil && !backchannel {
+		c.trackMu.Unlock()
 		return errors.New("producer without tracks")
 	}
 
 	if c.Receivers != nil && c.Receivers[0].Codec.Name == core.CodecJPEG {
+		c.trackMu.Unlock()
 		return c.startMJPEG()
 	}
 
@@ -226,6 +235,12 @@ func (c *Client) Start() error {
 		audio0 = opusConfig(c.audioConfig.Codecs) // two-way audio only: request Opus from the camera
 	}
 	audioCodec := trackToAudio(audioTrack, audio0)
+
+	// the camera sends this audio in any case: a reader of it can come later
+	audioSent := negotiatedAudio(audioCodec)
+	c.audio.start(audioSent, audioTrack)
+	defer c.audio.live(nil) // the stream ends: later readers wait for the next one
+	c.trackMu.Unlock()
 
 	c.videoSession = &srtp.Session{Local: c.srtpEndpoint()}
 	c.audioSession = &srtp.Session{Local: c.srtpEndpoint()}
@@ -264,18 +279,12 @@ func (c *Client) Start() error {
 			videoTrack.WriteRTP(packet)
 			c.Recv += len(packet.Payload)
 		}
-
-		if audioTrack != nil {
-			c.audioSession.OnReadRTP = func(packet *rtp.Packet) {
-				audioTrack.WriteRTP(packet)
-				c.Recv += len(packet.Payload)
-			}
-		}
 	} else if audioTrack != nil {
 		c.audioSession.OnReadRTP = func(packet *rtp.Packet) {
 			deadline.Reset(timeout)
-			audioTrack.WriteRTP(packet)
-			c.Recv += len(packet.Payload)
+			if c.audio.write(packet) {
+				c.Recv += len(packet.Payload)
+			}
 		}
 	} else {
 		// two-way audio only: the camera video keeps the stream alive
@@ -284,12 +293,18 @@ func (c *Client) Start() error {
 		}
 	}
 
-	if c.audioSession.OnReadRTP != nil {
-		var codec *core.Codec
-		if audioTrack != nil {
-			codec = audioTrack.Codec
+	if c.audioSession.OnReadRTP == nil && audioSent != nil {
+		// no audio reader yet: the camera audio goes to the first one that comes
+		c.audioSession.OnReadRTP = func(packet *rtp.Packet) {
+			if c.audio.write(packet) {
+				c.Recv += len(packet.Payload)
+			}
 		}
-		c.audioSession.OnReadRTP = audioTimekeeper(c.audioSession.OnReadRTP, codec, time.Now)
+	}
+
+	if c.audioSession.OnReadRTP != nil {
+		// the codec the camera sends, with or without a reader at start
+		c.audioSession.OnReadRTP = audioTimekeeper(c.audioSession.OnReadRTP, audioSent, time.Now)
 	}
 
 	// count the packets as they arrive, before the timekeepers can drop some
