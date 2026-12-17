@@ -11,8 +11,9 @@ func TestAudioWatchSilentAfterLimit(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	w := newAudioWatch(5*time.Minute, t0)
 
-	require.False(t, w.silent(t0.Add(4*time.Minute), 0, 0), "camera audio may start late")
-	require.True(t, w.silent(t0.Add(5*time.Minute), 0, 0), "no audio at all since the start")
+	require.False(t, w.silent(t0.Add(time.Second), 3, 1), "audio seen: armed")
+	require.False(t, w.silent(t0.Add(5*time.Minute), 3, 1), "4 min 59 s since the last change")
+	require.True(t, w.silent(t0.Add(5*time.Minute+time.Second), 3, 1))
 }
 
 func TestAudioWatchPacketsOrReportsKeepItAlive(t *testing.T) {
@@ -40,4 +41,15 @@ func TestAudioWatchPacketsOrReportsKeepItAlive(t *testing.T) {
 func TestAudioWatchPeriod(t *testing.T) {
 	require.Equal(t, 30*time.Second, audioWatchPeriod(5*time.Minute))
 	require.Equal(t, time.Second, audioWatchPeriod(5*time.Second), "at least one second")
+}
+
+// a camera without audio (muted) never arms the watch: no restart loop
+func TestAudioWatchNeedsAudioOnce(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	w := newAudioWatch(5*time.Minute, t0)
+	require.False(t, w.silent(t0.Add(5*time.Minute), 0, 0))
+	require.False(t, w.silent(t0.Add(time.Hour), 0, 0), "no audio since the start: not armed")
+
+	require.False(t, w.silent(t0.Add(time.Hour+time.Second), 0, 1), "the first sender report arms it")
+	require.True(t, w.silent(t0.Add(time.Hour+5*time.Minute+time.Second), 0, 1))
 }

@@ -16,11 +16,15 @@ func newAudioWatch(limit time.Duration, start time.Time) *audioWatch {
 	return &audioWatch{limit: limit, last: start}
 }
 
-// silent reads the counters now: true once they have not moved for the limit
+// silent reads the counters now: true once they have not moved for the limit, after the
+// camera audio was seen at least once (a camera without audio would restart in a loop)
 func (w *audioWatch) silent(now time.Time, packets, reports int64) bool {
 	if packets != w.packets || reports != w.reports {
 		w.packets, w.reports, w.last = packets, reports, now
 		return false
+	}
+	if w.packets == 0 && w.reports == 0 {
+		return false // no camera audio yet in this stream
 	}
 	return now.Sub(w.last) >= w.limit
 }

@@ -362,6 +362,8 @@ func (c *Client) Start() error {
 		select {
 		case <-deadline.C:
 			running = false
+		case <-c.done():
+			running = false // Stop: no need to wait for the timeout
 		case <-tick:
 			report := c.streamReport(stats, stream, timeout, drops, false)
 			report.Running = true
