@@ -26,6 +26,8 @@ func TestSafeURL(t *testing.T) {
 		"homekit://192.0.2.1:51826?client_id=X&client_private=SECRET-7f3a": "homekit://192.0.2.1:51826",
 		"rtsp://user:SECRET-7f3a@cam:554/path/SECRET-7f3a?x=1":             "rtsp://cam:554",
 		"rtsp://cam/x#header=Authorization: Bearer SECRET-7f3a":            "rtsp://cam",
+		"rtsp://user:SECRET@7f3a@cam/x":                                    "rtsp://cam",
+		"rtsp://user:SECRET/7f3a@cam/x":                                    "rtsp://cam",
 		"rtsp://127.0.0.1:8554/g4?video#timeout=30":                        "rtsp://127.0.0.1:8554",
 		"ffmpeg:g4#audio=aac#input=rtsp_g4a#raw=-af aresample=async=1":     "ffmpeg:g4",
 		"ffmpeg:rtsp://user:SECRET-7f3a@cam/x#video=copy":                  "ffmpeg:rtsp://cam",
@@ -35,6 +37,6 @@ func TestSafeURL(t *testing.T) {
 	} {
 		got := safeURL(raw)
 		require.Equal(t, want, got, raw)
-		require.False(t, strings.Contains(got, "SECRET-7f3a"), "a secret is logged")
+		require.False(t, strings.Contains(got, "SECRET") || strings.Contains(got, "7f3a"), "a secret is logged")
 	}
 }
