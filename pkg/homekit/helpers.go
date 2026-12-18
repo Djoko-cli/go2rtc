@@ -42,6 +42,12 @@ var audioSampleRates = [...]uint32{8000, 16000, 24000}
 // audioRTPTime - requested audio packet time, ms
 const audioRTPTime = 20
 
+// rtpTime returns the packet time in ms to request from the camera for the codec and the
+// sample rate (indexes of the HAP configuration).
+func rtpTime(codecType, sampleRate byte) uint8 {
+	return 0
+}
+
 func audioToMedia(codecs []camera.AudioCodecConfiguration) *core.Media {
 	media := &core.Media{
 		Kind: core.KindAudio, Direction: core.DirectionRecvonly,

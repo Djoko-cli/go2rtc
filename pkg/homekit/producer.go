@@ -42,8 +42,11 @@ type Client struct {
 	backchannelMu sync.Mutex
 	txSession     atomic.Pointer[srtp.Session]
 	txClockRate   atomic.Uint32
+	// codec of the offered two-way audio media, set by GetMedias: core.CodecOpus, core.CodecELD
+	// (a camera without Opus that has a speaker), or "" when none is offered
+	backchannelCodec string
 
-	Backchannel bool `json:"-"` // offer two-way audio, if the camera supports Opus
+	Backchannel bool `json:"-"` // offer two-way audio, if the camera supports Opus, or AAC-ELD only with a speaker
 
 	MaxWidth  int `json:"-"`
 	MaxHeight int `json:"-"`

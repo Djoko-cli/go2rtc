@@ -187,21 +187,7 @@ func tcpHandler(conn *rtsp.Conn) {
 			}
 
 			if query.Get("backchannel") == "1" {
-				conn.Medias = append(conn.Medias, &core.Media{
-					Kind:      core.KindAudio,
-					Direction: core.DirectionRecvonly,
-					Codecs: []*core.Codec{
-						{Name: core.CodecOpus, ClockRate: 48000, Channels: 2},
-						{Name: core.CodecPCM, ClockRate: 16000},
-						{Name: core.CodecPCMA, ClockRate: 16000},
-						{Name: core.CodecPCMU, ClockRate: 16000},
-						{Name: core.CodecPCM, ClockRate: 8000},
-						{Name: core.CodecPCMA, ClockRate: 8000},
-						{Name: core.CodecPCMU, ClockRate: 8000},
-						{Name: core.CodecAAC, ClockRate: 8000},
-						{Name: core.CodecAAC, ClockRate: 16000},
-					},
-				})
+				conn.Medias = append(conn.Medias, backchannelConsumerMedia())
 			}
 
 			if s := query.Get("pkt_size"); s != "" {
@@ -309,4 +295,25 @@ func ParseQuery(query map[string][]string) []*core.Media {
 	}
 
 	return core.ParseQuery(query)
+}
+
+// backchannelConsumerMedia is the two-way audio media of an RTSP consumer that asks for it
+// (?backchannel=1): the codecs it can send to a camera. A new media each call: the server
+// keeps the matched codec in the consumer track.
+func backchannelConsumerMedia() *core.Media {
+	return &core.Media{
+		Kind:      core.KindAudio,
+		Direction: core.DirectionRecvonly,
+		Codecs: []*core.Codec{
+			{Name: core.CodecOpus, ClockRate: 48000, Channels: 2},
+			{Name: core.CodecPCM, ClockRate: 16000},
+			{Name: core.CodecPCMA, ClockRate: 16000},
+			{Name: core.CodecPCMU, ClockRate: 16000},
+			{Name: core.CodecPCM, ClockRate: 8000},
+			{Name: core.CodecPCMA, ClockRate: 8000},
+			{Name: core.CodecPCMU, ClockRate: 8000},
+			{Name: core.CodecAAC, ClockRate: 8000},
+			{Name: core.CodecAAC, ClockRate: 16000},
+		},
+	}
 }
