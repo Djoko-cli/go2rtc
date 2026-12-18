@@ -351,3 +351,50 @@ func TestELDBackchannelTrackBeforeStart(t *testing.T) {
 	track.WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, Timestamp: 1000}, Payload: eldPayload(frame)})
 	require.Equal(t, cameraPayload(frame), cam.read().Payload)
 }
+
+// A producer that groups frames (ffmpeg without -muxdelay 0) sends n frames every n × 30 ms: the gap
+// between packets is audio, not silence. Only the time beyond the frames of a packet is a silence.
+func TestELDBackchannelGroupedFrames(t *testing.T) {
+	client, cam := newTestELDBackchannel(t, camera.AudioCodecSampleRate16Khz)
+
+	now := time.Unix(1_000_000, 0)
+	handler := client.eldBackchannelHandler(func() time.Time { return now }, 16000)
+
+	const n = 20
+	frames := func(first int) [][]byte {
+		var f [][]byte
+		for i := 0; i < n; i++ {
+			f = append(f, []byte{byte(first + i)})
+		}
+		return f
+	}
+	send := func(ts uint32, f [][]byte) {
+		handler(&rtp.Packet{Header: rtp.Header{Version: 2, Marker: true, Timestamp: ts}, Payload: eldPayload(f...)})
+	}
+
+	send(1000, frames(0))
+	now = now.Add(n * 30 * time.Millisecond) // continuous audio: 600 ms of frames, no silence
+	send(1000+n*480, frames(n))
+	now = now.Add(n*30*time.Millisecond + time.Second) // the frames of the packet, then 1 s of silence
+	send(1000+2*n*480, frames(2*n))
+
+	var packets []*rtp.Packet
+	for i := 0; i < 3*n; i++ {
+		packets = append(packets, cam.read())
+	}
+
+	var want []uint32
+	for i := 0; i < 2*n; i++ {
+		want = append(want, uint32(i*480)) // continuous across the first two packets
+	}
+	for i := 0; i < n; i++ {
+		want = append(want, uint32((2*n-1)*480+480+16000+i*480)) // last frame, 30 ms, then 1 s of silence
+	}
+	require.Equal(t, want, timestamps(packets))
+
+	seq0 := packets[0].SequenceNumber
+	for i, p := range packets {
+		require.Equal(t, seq0+uint16(i), p.SequenceNumber)
+		require.Equal(t, cameraPayload([]byte{byte(i)}), p.Payload)
+	}
+}
