@@ -314,6 +314,8 @@ func backchannelConsumerMedia() *core.Media {
 			{Name: core.CodecPCMU, ClockRate: 8000},
 			{Name: core.CodecAAC, ClockRate: 8000},
 			{Name: core.CodecAAC, ClockRate: 16000},
+			// AAC-ELD, for the HomeKit cameras without Opus (two-way audio in the camera codec)
+			{Name: core.CodecELD, ClockRate: 16000, Channels: 1},
 		},
 	}
 }

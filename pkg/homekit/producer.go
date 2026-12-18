@@ -188,8 +188,9 @@ func (c *Client) GetMedias() []*core.Media {
 	}
 
 	if c.Backchannel {
-		if media := backchannelMedia(c.audioConfig.Codecs); media != nil {
+		if media, codec := offerBackchannel(acc, c.audioConfig.Codecs); media != nil {
 			c.Medias = append(c.Medias, media)
+			c.backchannelCodec = codec
 		}
 	}
 
@@ -242,7 +243,10 @@ func (c *Client) Start() error {
 	audioTrack := c.trackByKind(core.KindAudio)
 	audio0 := &c.audioConfig.Codecs[0]
 	if audioTrack == nil && backchannel {
-		audio0 = opusConfig(c.audioConfig.Codecs) // two-way audio only: request Opus from the camera
+		// two-way audio only: request its codec from the camera (Opus, or AAC-ELD without Opus)
+		if conf := c.backchannelConfig(); conf != nil {
+			audio0 = conf
+		}
 	}
 	audioCodec := trackToAudio(audioTrack, audio0)
 
@@ -414,9 +418,18 @@ func (c *Client) streamReport(stats *streamStats, stream *camera.Stream, timeout
 }
 
 // AddTrack - backchannel: sends the consumer audio to the camera speaker
-// over the audio session of the started stream.
+// over the audio session of the started stream: Opus, or AAC-ELD (RTP) when the client offers it.
 func (c *Client) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver) error {
-	if track.Codec.Name != core.CodecOpus {
+	switch track.Codec.Name {
+	case core.CodecOpus:
+		if c.backchannelCodec == core.CodecELD {
+			return errors.New("homekit: unsupported backchannel codec: " + track.Codec.Name)
+		}
+	case core.CodecELD:
+		if c.backchannelCodec != core.CodecELD || !track.Codec.IsRTP() {
+			return errors.New("homekit: unsupported backchannel codec: " + track.Codec.String())
+		}
+	default:
 		return errors.New("homekit: unsupported backchannel codec: " + track.Codec.Name)
 	}
 
@@ -425,7 +438,11 @@ func (c *Client) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver
 
 	if c.backchannel == nil {
 		c.backchannel = core.NewSender(media, track.Codec)
-		c.backchannel.Handler = c.backchannelHandler(time.Now)
+		if track.Codec.Name == core.CodecELD {
+			c.backchannel.Handler = c.eldBackchannelHandler(time.Now, track.Codec.ClockRate)
+		} else {
+			c.backchannel.Handler = c.backchannelHandler(time.Now)
+		}
 		c.Senders = append(c.Senders, c.backchannel)
 	}
 
@@ -433,9 +450,11 @@ func (c *Client) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver
 	return nil
 }
 
-// startBackchannel enables sending, if the audio session uses Opus and was added to the SRTP server
+// startBackchannel enables sending, if the audio session uses Opus, or AAC-ELD when the client
+// offers it, and was added to the SRTP server
 func (c *Client) startBackchannel(audioCodec *camera.AudioCodecConfiguration) {
-	if audioCodec.CodecType != camera.AudioCodecTypeOpus {
+	eld := audioCodec.CodecType == camera.AudioCodecTypeAACELD && c.backchannelCodec == core.CodecELD
+	if audioCodec.CodecType != camera.AudioCodecTypeOpus && !eld {
 		return
 	}
 

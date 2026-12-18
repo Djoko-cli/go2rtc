@@ -45,7 +45,18 @@ const audioRTPTime = 20
 // rtpTime returns the packet time in ms to request from the camera for the codec and the
 // sample rate (indexes of the HAP configuration).
 func rtpTime(codecType, sampleRate byte) uint8 {
-	return 0
+	// HAP mandatory RTP times for AAC-ELD: a frame is always 480 samples
+	if codecType == camera.AudioCodecTypeAACELD {
+		switch sampleRate {
+		case camera.AudioCodecSampleRate8Khz:
+			return camera.RTPTimeAACELD8
+		case camera.AudioCodecSampleRate16Khz:
+			return camera.RTPTimeAACELD16
+		case camera.AudioCodecSampleRate24Khz:
+			return camera.RTPTimeAACELD24
+		}
+	}
+	return audioRTPTime
 }
 
 func audioToMedia(codecs []camera.AudioCodecConfiguration) *core.Media {
@@ -151,7 +162,7 @@ func trackToAudio(track *core.Receiver, audio0 *camera.AudioCodecConfiguration) 
 			{
 				Channels:   channels,
 				SampleRate: []byte{sampleRate},
-				RTPTime:    []uint8{audioRTPTime},
+				RTPTime:    []uint8{rtpTime(codecType, sampleRate)},
 			},
 		},
 	}
