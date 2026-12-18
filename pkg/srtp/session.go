@@ -129,7 +129,11 @@ func (s *Session) WriteRTP(packet *rtp.Packet) (int, error) {
 		return 0, err
 	}
 
-	return s.conn.WriteTo(b, s.Remote.addr)
+	n, err := s.conn.WriteTo(b, s.Remote.addr)
+	if err == nil {
+		s.SentRTP.Add(1)
+	}
+	return n, err
 }
 
 func (s *Session) WriteRTCP(packet rtcp.Packet) (int, error) {
@@ -182,13 +186,18 @@ func (s *Session) ReadRTCP(b []byte) {
 	}
 	s.ReceivedRTCP.Add(1)
 
+	packets, err := rtcp.Unmarshal(b)
+	if err == nil {
+		s.readReceptionReports(packets)
+	}
+
 	if header.Type != rtcp.TypeSenderReport {
 		return
 	}
 
 	// what the remote side says it sent: a camera that sends video the network loses
 	// tells apart from a camera that sends nothing
-	if packets, err := rtcp.Unmarshal(b); err == nil && len(packets) > 0 {
+	if err == nil && len(packets) > 0 {
 		if report, ok := packets[0].(*rtcp.SenderReport); ok {
 			s.SenderReports.Add(1)
 			s.SentPackets.Store(report.PacketCount)
@@ -198,4 +207,25 @@ func (s *Session) ReadRTCP(b []byte) {
 
 	receiverRTCP := rtcp.ReceiverReport{SSRC: s.Local.SSRC}
 	_, _ = s.WriteRTCP(&receiverRTCP)
+}
+
+// readReceptionReports keeps what the remote side says it received from this session: the
+// reception report blocks about the local SSRC, in its sender or receiver reports.
+func (s *Session) readReceptionReports(packets []rtcp.Packet) {
+	for _, packet := range packets {
+		var reports []rtcp.ReceptionReport
+		switch p := packet.(type) {
+		case *rtcp.SenderReport:
+			reports = p.Reports
+		case *rtcp.ReceiverReport:
+			reports = p.Reports
+		}
+		for _, report := range reports {
+			if report.SSRC == s.Local.SSRC {
+				s.PeerReports.Add(1)
+				s.PeerHighestSeq.Store(report.LastSequenceNumber)
+				s.PeerLost.Store(report.TotalLost)
+			}
+		}
+	}
 }

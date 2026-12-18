@@ -45,6 +45,7 @@ type Client struct {
 	// codec of the offered two-way audio media, set by GetMedias: core.CodecOpus, core.CodecELD
 	// (a camera without Opus that has a speaker), or "" when none is offered
 	backchannelCodec string
+	talk             atomic.Pointer[talkWatch] // the talks of the backchannel sender, when OnBackchannel is set
 
 	Backchannel bool `json:"-"` // offer two-way audio, if the camera supports Opus, or AAC-ELD only with a speaker
 
@@ -58,11 +59,11 @@ type Client struct {
 	AudioWatch time.Duration       `json:"-"`
 	OnEnd      func(end StreamEnd) `json:"-"` // each end of a started stream
 
-	OnStart       func(start StreamStart) `json:"-"` // each stream the camera agreed to send
+	OnStart func(start StreamStart) `json:"-"` // each stream the camera agreed to send
 	// OnBackchannel: two-way audio, each track attached, then each talk once no packet was sent for
 	// backchannelIdle, with what the camera says it received
 	OnBackchannel func(report BackchannelReport) `json:"-"`
-	OnAudioReader func(codec *core.Codec) `json:"-"` // an audio reader joined a running stream
+	OnAudioReader func(codec *core.Codec)        `json:"-"` // an audio reader joined a running stream
 
 	StatsEvery time.Duration         `json:"-"` // period of OnStats while the stream runs, 0: off
 	OnStats    func(stats StreamEnd) `json:"-"` // the counters of the running stream, Running set
@@ -446,10 +447,16 @@ func (c *Client) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver
 		} else {
 			c.backchannel.Handler = c.backchannelHandler(time.Now)
 		}
+		if c.OnBackchannel != nil {
+			c.backchannel.Handler = c.watchTalks(c.backchannel.Handler, track.Codec)
+		}
 		c.Senders = append(c.Senders, c.backchannel)
 	}
 
 	c.backchannel.HandleRTP(track)
+	if c.OnBackchannel != nil {
+		c.OnBackchannel(BackchannelReport{Codec: track.Codec, Attached: true})
+	}
 	return nil
 }
 
@@ -537,6 +544,9 @@ func (c *Client) Stop() error {
 	}
 	c.stopBackground() // before the connection closes: the keep-alive ends quietly
 	c.txSession.Store(nil)
+	if w := c.talk.Load(); w != nil {
+		w.stop() // no talk report after the stop
+	}
 
 	if c.EndSession {
 		c.endStream()

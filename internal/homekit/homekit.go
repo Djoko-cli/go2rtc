@@ -171,6 +171,9 @@ func setOptions(client *homekit.Client, rawURL, rawQuery string) {
 		client.OnAudioReader = func(codec *core.Codec) {
 			log.Info().Msg(audioReaderLine(id, codec))
 		}
+		client.OnBackchannel = func(report homekit.BackchannelReport) {
+			log.Info().Msg(backchannelLine(id, report))
+		}
 	}
 
 	if rawQuery == "" {
