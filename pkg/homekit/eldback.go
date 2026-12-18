@@ -136,8 +136,9 @@ func eldFrames(payload []byte) [][]byte {
 // eldBackchannelHandler rewrites the consumer RTP packets (MPEG4-GENERIC, AAC-hbr) for the camera:
 // one frame per packet with its AU header, marker on every packet (each carries a whole frame,
 // RFC 3640), continuous RTP sequence, timestamps continuous across talk spurts like the Opus
-// backchannel. The consumer clock rate must be the camera one: frames at another sample rate
-// would play at the wrong speed.
+// backchannel. A silence is the time between two packets beyond the audio of their frames: a
+// producer that groups n frames sends them every n × 30 ms. The consumer clock rate must be the
+// camera one: frames at another sample rate would play at the wrong speed.
 func (c *Client) eldBackchannelHandler(now func() time.Time, inClockRate uint32) core.HandlerFunc {
 	seq := uint16(rand.Uint32())
 
@@ -163,16 +164,29 @@ func (c *Client) eldBackchannelHandler(now func() time.Time, inClockRate uint32)
 
 		t := now()
 
+		// the silence before this packet: the time since the last one, less the audio of its frames
+		var silence time.Duration
+		if started {
+			frameTime := time.Duration(eldFrameSamples) * time.Second / time.Duration(rate)
+			if silence = t.Sub(lastTime) - time.Duration(len(frames))*frameTime; silence < 0 {
+				silence = 0
+			}
+		}
+
 		for i, frame := range frames {
 			in := packet.Timestamp + uint32(i)*eldFrameSamples
 
-			// new spurt: first frame, silence or jump (backward or more than 1 s) in consumer timestamps
-			spurt := !started || t.Sub(lastTime) > backchannelSpurtGap || in-inLast > inClockRate
+			// new spurt: first frame, silence before the packet, or jump (backward or more than 1 s) in
+			// consumer timestamps
+			spurt := !started || (i == 0 && silence > backchannelSpurtGap) || in-inLast > inClockRate
 			if spurt {
 				if started {
-					// continue the camera clock with the real time since the last frame
-					elapsed := uint64(t.Sub(lastTime) / time.Millisecond)
-					outBase = outLast + uint32(elapsed*uint64(rate)/1000)
+					// continue the camera clock after the last frame, with the silence in real time
+					var gap uint32
+					if i == 0 {
+						gap = uint32(uint64(silence/time.Millisecond) * uint64(rate) / 1000)
+					}
+					outBase = outLast + eldFrameSamples + gap
 				}
 				inBase = in
 				started = true
