@@ -36,6 +36,14 @@ type Session struct {
 	SentPackets   atomic.Uint32
 	SentOctets    atomic.Uint32
 
+	// what the remote side says it received from this session: reception report blocks about the
+	// local SSRC, in its sender or receiver reports (how many, and the last values)
+	PeerReports    atomic.Int64
+	PeerHighestSeq atomic.Uint32 // extended highest sequence number received
+	PeerLost       atomic.Uint32 // cumulative number of packets lost
+
+	SentRTP atomic.Int64 // RTP packets sent by WriteRTP
+
 	// protects the local SRTP context (pion Context has no concurrency protection),
 	// used by WriteRTP (sender goroutine) and WriteRTCP (server goroutine, receiver reports)
 	mu sync.Mutex

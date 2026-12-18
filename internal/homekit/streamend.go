@@ -97,6 +97,11 @@ func streamStartLine(id string, start homekit.StreamStart) string {
 		id, start.Service, start.Statuses, start.Width, start.Height, audio, reader)
 }
 
+// backchannelLine: a two-way audio track attached, or a talk ended, with what the camera received
+func backchannelLine(id string, report homekit.BackchannelReport) string {
+	return ""
+}
+
 // audioReaderLine: an audio reader joined a running stream (opened by a video reader alone)
 func audioReaderLine(id string, codec *core.Codec) string {
 	return fmt.Sprintf("[homekit] stream %s: audio reader joined, %s/%d", id, codec.Name, codec.ClockRate)

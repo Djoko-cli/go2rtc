@@ -59,6 +59,9 @@ type Client struct {
 	OnEnd      func(end StreamEnd) `json:"-"` // each end of a started stream
 
 	OnStart       func(start StreamStart) `json:"-"` // each stream the camera agreed to send
+	// OnBackchannel: two-way audio, each track attached, then each talk once no packet was sent for
+	// backchannelIdle, with what the camera says it received
+	OnBackchannel func(report BackchannelReport) `json:"-"`
 	OnAudioReader func(codec *core.Codec) `json:"-"` // an audio reader joined a running stream
 
 	StatsEvery time.Duration         `json:"-"` // period of OnStats while the stream runs, 0: off
