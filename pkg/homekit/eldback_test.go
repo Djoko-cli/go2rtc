@@ -246,7 +246,7 @@ func TestELDBackchannelHandler(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	handler := client.eldBackchannelHandler(func() time.Time { return now }, 16000)
 
-	frames := [][]byte{{0xA1, 0xA2, 0xA3}, {0xB1, 0xB2}, {0xC1}, {0xD1, 0xD2, 0xD3, 0xD4}, {0xE1}, {0xF1, 0xF2}}
+	frames := [][]byte{{0xA1, 0xA2, 0xA3}, {0xB1, 0xB2}, {0xC1}, {0xD1, 0xD2, 0xD3, 0xD4}, {0xE1}, {0xF1, 0xF2}, {0x11}, {0x22, 0x33}}
 	send := func(ts uint32, f ...[]byte) {
 		handler(&rtp.Packet{Header: rtp.Header{Version: 2, Marker: true, SequenceNumber: 7, Timestamp: ts}, Payload: eldPayload(f...)})
 	}
@@ -260,6 +260,12 @@ func TestELDBackchannelHandler(t *testing.T) {
 	send(5000, frames[4]) // a new talk spurt, the consumer timestamps restarted
 	now = now.Add(30 * time.Millisecond)
 	send(5480, frames[5])
+	// consumer timestamps that jump without a silence (a new ffmpeg within 500 ms): backward, then more
+	// than 1 s forward; each is a new talk spurt that goes on from the real time elapsed
+	now = now.Add(30 * time.Millisecond)
+	send(100, frames[6])
+	now = now.Add(30 * time.Millisecond)
+	send(20100, frames[7])
 
 	var packets []*rtp.Packet
 	for range frames {
@@ -275,8 +281,9 @@ func TestELDBackchannelHandler(t *testing.T) {
 		require.Equal(t, cameraPayload(frames[i]), p.Payload, "packet %d: one frame per packet", i)
 	}
 
-	// 480 samples a frame; then 2 s of real time since the last frame: 1440 + 2000 * 16
-	require.Equal(t, []uint32{0, 480, 960, 1440, 33440, 33920}, timestamps(packets))
+	// 480 samples a frame; then 2 s of real time since the last frame: 1440 + 2000 * 16;
+	// then each jump goes on 30 ms (480 samples) after the last frame
+	require.Equal(t, []uint32{0, 480, 960, 1440, 33440, 33920, 34400, 34880}, timestamps(packets))
 
 	// stopped stream: nothing is sent anymore
 	require.NoError(t, client.Stop())
